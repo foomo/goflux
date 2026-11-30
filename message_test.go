@@ -35,10 +35,11 @@ func TestMessage_JSONRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	in := goflux.NewMessageWithHeader("orders", "p", goflux.Header{"X-Tenant": {"acme"}})
+	in.ID = "id-1"
 
 	b, err := json.Marshal(in)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"subject":"orders","payload":"p","header":{"X-Tenant":["acme"]}}`, string(b))
+	assert.JSONEq(t, `{"subject":"orders","payload":"p","header":{"X-Tenant":["acme"]},"id":"id-1"}`, string(b))
 
 	var out goflux.Message[string]
 	require.NoError(t, json.Unmarshal(b, &out))

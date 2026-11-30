@@ -77,12 +77,7 @@ func (r *Responder[Req, Resp]) ServeWithReady(
 
 		remoteSpanCtx := r.tel.ExtractSpanContext(ctx, natsHeaderCarrier{Headers: msg.Header})
 
-		msgCtx := ctx
-		if id := msg.Header.Get(goflux.MessageIDHeader); id != "" {
-			msgCtx = goflux.WithMessageID(msgCtx, id)
-		}
-
-		_ = r.tel.RecordProcess(msgCtx, subject, system, func(ctx context.Context) error {
+		_ = r.tel.RecordProcess(ctx, subject, system, func(ctx context.Context) error {
 			sp := trace.SpanFromContext(ctx)
 			sp.SetAttributes(
 				semconv.MessagingMessageBodySize(len(msg.Data)),
@@ -102,7 +97,7 @@ func (r *Responder[Req, Resp]) ServeWithReady(
 			sp.SetAttributes(gsemconv.ReplyBodySize(len(b)))
 
 			return msg.Respond(b)
-		}, goflux.WithRemoteSpanContext(remoteSpanCtx))
+		}, goflux.WithRemoteSpanContext(remoteSpanCtx), goflux.WithProcessMessageID(msg.Header.Get(goflux.MessageIDHeader)))
 	})
 	if err != nil {
 		return errors.Join(goflux.ErrSubscribe, goflux.ErrTransport, fmt.Errorf("nats: %w", err))

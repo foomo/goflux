@@ -93,7 +93,7 @@ func (r *Responder[Req, Resp]) ServeWithReady(ctx context.Context, subject strin
 - **Readiness via flush** -- `SubscribeWithReady` and `ServeWithReady` issue a `Flush` round-trip so `ready` means "the server registered the subscription", not "a frame was buffered locally". `Flush` is used rather than `FlushWithContext` because the subscription's lifetime context legitimately has no deadline; the connection timeout bounds the call instead.
 - **OTel context propagation** -- uses span links (not parent-child) because async messaging is temporally decoupled. The producer's span context is extracted via `ExtractSpanContext` and attached as a link on the consumer span.
 - **Header carrier** -- a custom `natsHeaderCarrier` preserves raw key casing (unlike `http.Header` which canonicalizes keys), ensuring W3C TraceContext lowercase keys survive the round-trip.
-- **Message ID** -- if `goflux.MessageID(ctx)` is set, it is propagated via the `X-Message-ID` header.
+- **Message ID** -- if `goflux.WithMessageID` is set on the publish context, the ID is sent via the `X-Message-ID` header. The subscriber exposes it as `msg.ID`; it is not put into the handler context.
 
 ## Pub/Sub Example
 

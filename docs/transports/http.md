@@ -107,7 +107,7 @@ func NewResponder[Req, Resp any](
 - **Caller owns the server** -- the subscriber and responder expose a mux or handler; they do not start a listener. Mount them on your own `http.Server` or framework.
 - **Headers** -- goflux context headers are prefixed with `X-Goflux-` in HTTP headers. On the subscriber side, `X-Goflux-*` headers are extracted and stripped of the prefix.
 - **OTel context propagation** -- HTTP is synchronous, so the transport uses parent-child spans (not links) via `ExtractContext` / `InjectContext` with the standard `propagation.HeaderCarrier`.
-- **Message ID** -- if `goflux.MessageID(ctx)` is set, it is propagated via the `X-Message-ID` header.
+- **Message ID** -- if `goflux.WithMessageID` is set on the publish context, the ID is sent via the `X-Message-ID` header. The subscriber exposes it as `msg.ID`; it is not put into the handler context.
 - **Close** -- all `Close()` methods are no-ops. Lifecycle management belongs to the outer HTTP server.
 
 ## Pub/Sub Example

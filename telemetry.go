@@ -260,6 +260,15 @@ type ProcessOption func(*processConfig)
 
 type processConfig struct {
 	linkedSpanCtx trace.SpanContext
+	messageID     string
+}
+
+// WithProcessMessageID sets the received message ID, recorded as the
+// messaging.message.id attribute of the consumer span. Transports pass the ID
+// of the received message here instead of putting it into the handler
+// context, so messages published from the handler do not inherit it.
+func WithProcessMessageID(id string) ProcessOption {
+	return func(c *processConfig) { c.messageID = id }
 }
 
 // WithRemoteSpanContext attaches the given span context as a span link instead
@@ -285,8 +294,8 @@ func (t *Telemetry) RecordProcess(ctx context.Context, subject string, system se
 		msgsemconv.MessagingSystemKey.String(string(system)),
 		msgsemconv.MessagingOperationName(opName),
 	}, t.destinationSpanAttrs(subject)...)
-	if id := MessageID(ctx); id != "" {
-		attrs = append(attrs, msgsemconv.MessagingMessageID(id))
+	if cfg.messageID != "" {
+		attrs = append(attrs, msgsemconv.MessagingMessageID(cfg.messageID))
 	}
 
 	startOpts := []trace.SpanStartOption{

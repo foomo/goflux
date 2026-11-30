@@ -126,7 +126,9 @@ ctx = goflux.WithMessageID(ctx, "msg-abc-123")
 pub.Publish(ctx, "events.created", event)
 
 // On the subscriber side:
-id := goflux.MessageID(ctx) // "msg-abc-123"
+id := msg.ID // "msg-abc-123"
 ```
+
+Trace context flows on to messages published from the handler; the message ID does not (see [Message ID](/integrations/opentelemetry#message-id)).
 
 You do not need to manually add trace context or message IDs to the `Header` map.

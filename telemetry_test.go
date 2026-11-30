@@ -160,6 +160,22 @@ func TestRecordProcess_WithSpanLink(t *testing.T) {
 	assert.Equal(t, remoteSpanCtx.SpanID(), spans[0].Links[0].SpanContext.SpanID())
 }
 
+// TestRecordProcess_WithProcessMessageID asserts that the consumer span records
+// the received message ID from the option, not the outgoing ID in ctx.
+func TestRecordProcess_WithProcessMessageID(t *testing.T) {
+	tel, spanExporter, _ := setupTelemetry(t)
+	ctx := goflux.WithMessageID(context.Background(), "outgoing")
+
+	err := tel.RecordProcess(ctx, "orders.created", "test", func(ctx context.Context) error {
+		return nil
+	}, goflux.WithProcessMessageID("received"))
+	require.NoError(t, err)
+
+	spans := spanExporter.GetSpans()
+	require.Len(t, spans, 1)
+	assert.Contains(t, spans[0].Attributes, attribute.String("messaging.message.id", "received"))
+}
+
 func TestRecordAckOutcome(t *testing.T) {
 	tel, _, metricReader := setupTelemetry(t)
 	ctx := context.Background()

@@ -181,7 +181,7 @@ err := tel.RecordProcess(ctx, subject, system, handler)
 
 ## Message ID {#message-id}
 
-goflux supports an opt-in business-level message ID that is propagated across transports and attached to spans.
+goflux supports an opt-in business-level message ID that identifies one message. It is sent with the message and attached to spans.
 
 ```go
 // Set before publishing
@@ -189,12 +189,14 @@ ctx = goflux.WithMessageID(ctx, "order-42")
 pub.Publish(ctx, "orders.created", event)
 
 // Read in a handler
-id := goflux.MessageID(ctx)
+id := msg.ID // "order-42"
 ```
 
-- Propagated via the `X-Message-ID` header (`goflux.MessageIDHeader`)
+- Sent via the `X-Message-ID` header (`goflux.MessageIDHeader`); the channel transport passes it with the message
 - Attached as `messaging.message.id` span attribute on publish and process spans
 - Purely opt-in: if not set, no header or attribute is added
+- Not inherited: subscribers expose the received ID as `msg.ID` and never put it into the handler context, so messages published from the handler carry no ID unless the handler sets one. To publish with the same ID, use [`middleware.ForwardMessageID`](/middleware/#forwardmessageid). Request-reply responders record the request ID on the process span only.
+- Correlation across messages comes from trace context, not from the message ID
 
 ## Transport System Attributes
 

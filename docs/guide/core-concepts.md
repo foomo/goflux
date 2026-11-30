@@ -6,16 +6,19 @@ Code examples with a flow have a **Diagram** tab next to the code. The diagrams 
 
 ## Message[T]
 
-`Message[T]` is the unit passed to every handler. It carries the routing key, a fully decoded payload, optional headers, and acknowledgment controls:
+`Message[T]` is the unit passed to every handler. It carries the routing key, a fully decoded payload, optional headers, the message ID, and acknowledgment controls:
 
 ```go
 type Message[T any] struct {
     Subject string `json:"subject"`
     Payload T      `json:"payload"`
     Header  Header `json:"header,omitempty"`
+    ID      string `json:"id,omitempty"`
     // unexported: acker Acker
 }
 ```
+
+`ID` is the message ID the publisher set with `goflux.WithMessageID`. Like `Header`, it describes the received message only: messages published from the handler do not inherit it. See [Message ID](/integrations/opentelemetry#message-id).
 
 Use the constructors to create messages:
 

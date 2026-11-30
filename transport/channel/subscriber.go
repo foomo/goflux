@@ -49,6 +49,9 @@ func (s *Subscriber[T]) Subscribe(ctx context.Context, subject string, handler g
 // While it runs, the goflux.consumer.lag gauge reports the buffered messages
 // for subject.
 //
+// Each handler call gets the publisher's message ID as [goflux.Message.ID] (not
+// in its context).
+//
 // Bus registration is an in-process, mutex-guarded operation, so it is already
 // complete when it returns; ready exists to satisfy [goflux.ReadySubscriber] and
 // let callers sequence a publish after a subscribe without knowing the
@@ -82,7 +85,7 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 		case msg := <-ch:
 			err := s.tel.RecordProcess(ctx, subject, system, func(ctx context.Context) error {
 				return handler(ctx, msg)
-			})
+			}, goflux.WithProcessMessageID(msg.ID))
 			if err != nil {
 				slog.ErrorContext(ctx, "channel subscriber: handler error",
 					slog.String("subject", subject),
