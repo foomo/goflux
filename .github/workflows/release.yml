@@ -32,17 +32,8 @@ jobs:
       # https://github.com/jdx/mise-action/releases
       - uses: jdx/mise-action@7e36c90d9ab29c415a2384db3006f3ec8a8cc654 # v4.2.4
 
-      # https://github.com/actions/setup-go/releases
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          check-latest: true
-          go-version-file: go.mod
-
-      # https://github.com/goreleaser/goreleaser-action/releases
-      - uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
-        with:
-          version: '~> v2'
-          args: release --clean
+      - name: Run goreleaser
+        run: goreleaser release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
