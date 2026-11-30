@@ -101,9 +101,12 @@ Headers from the context are merged directly into the NATS message headers. On t
 goflux headers are prefixed with `X-Goflux-` when sent as HTTP headers. The subscriber strips the prefix when extracting them back into `msg.Header`.
 
 ```go
-// Publisher sends: X-Goflux-X-Tenant-ID: acme
-// Subscriber receives: msg.Header = {"X-Tenant-ID": ["acme"]}
+// Publisher sends: X-Goflux-X-Tenant-ID: acme (canonicalized to X-Goflux-X-Tenant-Id)
+// Subscriber receives: msg.Header = {"X-Tenant-Id": ["acme"]}
+// msg.Header.Get("X-Tenant-ID") still returns "acme" (case-insensitive fallback)
 ```
+
+HTTP changes the case of header keys, so read headers with `Get` instead of indexing the map.
 
 This prefixing avoids collisions with standard HTTP headers and transport-level headers (Content-Type, trace context, etc.).
 
