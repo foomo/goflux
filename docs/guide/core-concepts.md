@@ -197,7 +197,7 @@ resp, err := requester.Request(ctx, "orders.get", GetOrderReq{OrderID: "42"})
 
 ## Header
 
-`Header` carries message metadata -- trace context, message IDs, custom key-value pairs. Values are string slices like in `http.Header`, but keys are stored as given and not canonicalized. `Get` prefers an exact key match and falls back to a case-insensitive match, because HTTP changes key case on the wire (`X-Tenant-ID` arrives as `X-Tenant-Id`).
+`Header` carries message metadata -- trace context, message IDs, custom key-value pairs. Like `nats.Header`, keys are case-sensitive and stored as given; values are string slices.
 
 ```go
 type Header map[string][]string
