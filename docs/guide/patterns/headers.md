@@ -101,9 +101,11 @@ Headers from the context are merged directly into the NATS message headers. On t
 goflux headers are prefixed with `X-Goflux-` when sent as HTTP headers. The subscriber strips the prefix when extracting them back into `msg.Header`.
 
 ```go
-// Publisher sends: X-Goflux-X-Tenant-ID: acme
-// Subscriber receives: msg.Header = {"X-Tenant-ID": ["acme"]}
+// Publisher sends: X-Goflux-X-Tenant-ID: acme (canonicalized to X-Goflux-X-Tenant-Id)
+// Subscriber receives: msg.Header = {"X-Tenant-Id": ["acme"]}
 ```
+
+Header keys are case-sensitive, as in NATS. HTTP canonicalizes keys on the wire, so a key sent over HTTP arrives in canonical form. Use canonical keys such as `X-Tenant-Id` for headers that cross an HTTP transport.
 
 This prefixing avoids collisions with standard HTTP headers and transport-level headers (Content-Type, trace context, etc.).
 
