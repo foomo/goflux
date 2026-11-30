@@ -91,7 +91,7 @@ func (s *Subscriber[T]) Mux() *http.ServeMux {
 	return s.mux
 }
 
-// Subscribe registers handler for POST {basePath}/{nats} on the mux.
+// Subscribe registers handler for POST {basePath}/{subject} on the mux.
 // Multiple subjects can be registered before the server starts.
 // ctx is used as the base context for all handler invocations.
 //
