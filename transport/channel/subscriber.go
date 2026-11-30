@@ -81,7 +81,7 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 			})
 			if err != nil {
 				slog.ErrorContext(ctx, "channel subscriber: handler error",
-					slog.String("nats", subject),
+					slog.String("subject", subject),
 					slog.Any("error", err),
 				)
 			}

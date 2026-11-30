@@ -30,6 +30,7 @@ export default defineConfig({
 					{ text: 'Getting Started', link: '/guide/getting-started' },
 					{ text: 'Core Concepts', link: '/guide/core-concepts' },
 					{ text: 'goflow Integration', link: '/guide/goflow-integration' },
+					{ text: 'Migrating to v0.12', link: '/guide/migration' },
 				],
 			},
 			{

@@ -66,7 +66,7 @@ func (r *Responder[Req, Resp]) ServeWithReady(
 		var req Req
 		if err := r.reqCodec.Decode(msg.Data, &req); err != nil {
 			slog.ErrorContext(ctx, "nats responder: decode failed, dropping request",
-				slog.String("nats", msg.Subject),
+				slog.String("subject", msg.Subject),
 				slog.Any("error", err),
 			)
 

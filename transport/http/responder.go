@@ -50,7 +50,7 @@ func NewResponder[Req, Resp any](
 	}
 }
 
-// Serve registers the handler for POST {basePath}/{nats}. The call blocks
+// Serve registers the handler for POST {basePath}/{subject}. The call blocks
 // until ctx is cancelled.
 func (r *Responder[Req, Resp]) Serve(ctx context.Context, subject string, handler goflux.RequestHandler[Req, Resp]) error {
 	r.mux.HandleFunc(r.basePath+"/"+subject, func(w http.ResponseWriter, httpReq *http.Request) {

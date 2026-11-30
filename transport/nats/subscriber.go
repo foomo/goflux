@@ -52,7 +52,7 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 		var v T
 		if err := s.decoder(msg.Data, &v); err != nil {
 			slog.ErrorContext(ctx, "nats subscriber: decode failed, dropping message",
-				slog.String("nats", msg.Subject),
+				slog.String("subject", msg.Subject),
 				slog.Any("error", err),
 			)
 
@@ -86,7 +86,7 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 			return handler(ctx, m)
 		}, goflux.WithRemoteSpanContext(remoteSpanCtx)); err != nil {
 			slog.ErrorContext(msgCtx, "nats subscriber: handler error",
-				slog.String("nats", subject),
+				slog.String("subject", subject),
 				slog.Any("error", err),
 			)
 		}
