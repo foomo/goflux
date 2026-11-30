@@ -55,7 +55,9 @@ func (r *Responder[Req, Resp]) Serve(ctx context.Context, subject string, handle
 // server has acknowledged the subscription, then blocks until ctx is cancelled.
 //
 // ready is called at most once and never after ServeWithReady returns. If
-// registration fails, the error is returned without calling ready.
+// registration fails, the error is returned without calling ready. After ready
+// was called, ServeWithReady returns the unsubscribe error on ctx cancellation,
+// for example when the connection is already closed.
 func (r *Responder[Req, Resp]) ServeWithReady(
 	ctx context.Context,
 	subject string,

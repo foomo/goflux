@@ -1,6 +1,6 @@
 # Pull Consumer
 
-goflux's JetStream `Subscriber[T]` wraps a `jetstream.Consumer`, which is always a pull consumer, and calls its `Consume()` method internally. Ack behavior is set with the consumer's `AckPolicy`, `WithManualAck()` and middleware.
+goflux's JetStream `Subscriber[T]` wraps a `jetstream.Consumer`, which is always a pull consumer, and calls its `Consume()` method internally. Pull timing is tuned with `WithConsumeOpts`, ack behavior with the consumer's `AckPolicy`, `WithManualAck()` and middleware.
 
 ## How It Works
 
@@ -156,7 +156,7 @@ Handlers can also call `msg.InProgress()` directly, e.g. after each processed ba
 
 ## When to Use
 
-- **Backpressure control** -- `Process(n, ...)` bounds the in-flight work.
+- **Backpressure control** -- `jetstream.PullMaxMessages` (via `WithConsumeOpts`) and `Process(n, ...)` bound the in-flight work.
 - **Worker-paced consumption** -- useful when processing time varies widely and you want bounded concurrency.
 - **Policy-driven retry** -- classify errors into retry/term without embedding ack logic in handlers.
 
