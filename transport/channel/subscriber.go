@@ -14,7 +14,7 @@ type Subscriber[T any] struct {
 	bufSize int
 	tel     *goflux.Telemetry
 	mu      sync.RWMutex
-	ch      chan goflux.Message[T]
+	ch      chan envelope[T]
 }
 
 // NewSubscriber returns a Subscriber that reads from bus, buffering up to
@@ -50,14 +50,14 @@ func (s *Subscriber[T]) Subscribe(ctx context.Context, subject string, handler g
 // for subject.
 //
 // Each handler call gets the publisher's message ID as [goflux.Message.ID] (not
-// in its context).
+// in its context), and its process span links to the publish span.
 //
 // Bus registration is an in-process, mutex-guarded operation, so it is already
 // complete when it returns; ready exists to satisfy [goflux.ReadySubscriber] and
 // let callers sequence a publish after a subscribe without knowing the
 // transport.
 func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, handler goflux.Handler[T], ready func()) error {
-	ch := make(chan goflux.Message[T], s.bufSize)
+	ch := make(chan envelope[T], s.bufSize)
 
 	// Report this subscription's own buffer: s.ch only holds the latest one.
 	unregisterLag := s.tel.RegisterLag(subject, func() int64 { return int64(len(ch)) })
@@ -82,10 +82,10 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 
 	for {
 		select {
-		case msg := <-ch:
+		case env := <-ch:
 			err := s.tel.RecordProcess(ctx, subject, system, func(ctx context.Context) error {
-				return handler(ctx, msg)
-			}, goflux.WithProcessMessageID(msg.ID))
+				return handler(ctx, env.msg)
+			}, goflux.WithRemoteSpanContext(env.spanCtx), goflux.WithProcessMessageID(env.msg.ID))
 			if err != nil {
 				slog.ErrorContext(ctx, "channel subscriber: handler error",
 					slog.String("subject", subject),

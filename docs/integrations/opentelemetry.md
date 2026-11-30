@@ -143,7 +143,7 @@ goflux provides three propagation methods on `Telemetry` for different transport
 func (t *Telemetry) InjectContext(ctx context.Context, carrier propagation.TextMapCarrier)
 ```
 
-Called on the **publish side** to inject the current span context into transport headers (NATS headers, HTTP headers). The NATS, JetStream and HTTP transports call this automatically during `Publish`. The in-process channel transport has no wire headers and does not propagate trace context.
+Called on the **publish side** to inject the current span context into transport headers (NATS headers, HTTP headers). The NATS, JetStream and HTTP transports call this automatically during `Publish`. The in-process channel transport has no wire headers: it passes the publish span context with the message and links the process span to it.
 
 ### ExtractContext (synchronous transports)
 
