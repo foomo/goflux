@@ -1,7 +1,16 @@
 # https://docs.github.com/en/github/administering-a-repository/customizing-how-changed-files-appear-on-github
+# Patterns do not support brace expansion ({a,b}), so list each extension.
 * text=auto eol=lf
 
-*.{csv,gif,jpeg,jpg,png,webp} binary
-*.{sum,lock} linguist-generated
+*.csv binary
+*.gif binary
+*.jpeg binary
+*.jpg binary
+*.png binary
+*.webp binary
+
+*.sum linguist-generated
+*.lock linguist-generated
 *_gen.go linguist-generated
 *.snapshot linguist-generated
+docs/diagrams/*.svg linguist-generated

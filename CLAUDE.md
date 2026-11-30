@@ -14,7 +14,7 @@ Multi-module workspace — submodules in `pkg/channel/`, `pkg/nats/`, `pkg/http/
 ## Commands
 
 ```sh
-make check          # tidy + generate + lint + test + audit (full CI flow)
+make check          # tidy + generate + actionlint + lint.fix + test.race + audit (full CI flow)
 make test           # go test -tags=safe -shuffle=on across all modules
 make test.race      # tests with -race
 make lint           # golangci-lint across all modules
