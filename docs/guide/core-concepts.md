@@ -2,6 +2,8 @@
 
 This page covers every core type in goflux and the rules that govern how they interact.
 
+Code examples with a flow have a **Diagram** tab next to the code. The diagrams are animations. Blue elements are messages going in. Green elements are handled messages, acks and replies. Purple elements are transformed messages. A red element is an error, a nak or a dropped message.
+
 ## Message[T]
 
 `Message[T]` is the unit passed to every handler. It carries the routing key, a fully decoded payload, optional headers, and acknowledgment controls:
@@ -113,7 +115,11 @@ type ReadySubscriber[T any] interface {
 
 `ready` is called at most once, only after the subscription is established, and never after `SubscribeWithReady` returns. If registration fails, the error is returned and `ready` is never called. `ready` must not block.
 
-```go
+::: code-group
+
+<div class="vp-block active" data-title="Diagram"><img src="../diagrams/readiness.svg" alt="Publishing right after go Subscribe drops m1; publishing after ready() delivers it"></div>
+
+```go [Code]
 ready := make(chan struct{})
 
 go func() {
@@ -124,6 +130,8 @@ go func() {
 
 _ = pub.Publish(ctx, "orders.created", event) // cannot be lost
 ```
+
+:::
 
 Prefer the package-level helper when writing transport-agnostic code -- it uses `ReadySubscriber` when available and falls back to `Subscribe` (calling `ready()` first) for third-party subscribers that do not implement it:
 
@@ -262,7 +270,7 @@ Use `msg.HasAcker()` to check at runtime whether acknowledgment is available.
 For handlers that should always ack on success and nak on error, use the `AutoAck` middleware instead of manual calls:
 
 ```go
-wrapped := goflux.AutoAck[OrderEvent]()(handler)
+wrapped := middleware.AutoAck[OrderEvent]()(handler)
 ```
 
 ## Topic[T]
@@ -330,7 +338,7 @@ See [Middleware](/middleware/) for messaging-specific middleware (`AutoAck`, `Re
 1. **Subscribe and Serve block.** Always run them in a goroutine.
 2. **Sequence publishes with readiness, not sleeps.** Use `SubscribeWithReady` / `ServeWithReady` whenever a publish or request follows a subscribe.
 3. **Caller owns connections.** Transport constructors for NATS, JetStream, and HTTP accept an existing connection. The caller connects and closes.
-4. **Close semantics vary.** `Close()` on channel types is a no-op. NATS and JetStream transports call `conn.Drain()`. Check the transport documentation.
+4. **Close is a no-op.** `Close()` on every transport type returns nil without closing anything. The caller owns the connection and drains or closes it.
 5. **No raw bytes in handlers.** `Message[T]` always carries the fully decoded payload. Decoding happens at the transport boundary.
 6. **Encoders and decoders are stateless function types.** Share them freely. Use `codec.Encode` / `codec.Decode` or compose with `PipeEncoder` / `PipeDecoder`.
 7. **Ack methods degrade gracefully.** Calling `Ack()` on a fire-and-forget message is a no-op, not a panic.

@@ -46,12 +46,18 @@ func KeepAlive[T any](interval time.Duration) Middleware[T]
 
 Calls `msg.InProgress()` every `interval` while the handler runs, so long-running handlers (imports, batch jobs) are not redelivered when they exceed the transport's ack timeout (JetStream `AckWait`). Choose an interval well below the timeout. The heartbeat stops before the handler's result is returned, so place it inside `AutoAck`/`RetryAck`:
 
-```go
+::: code-group
+
+<div class="vp-block active" data-title="Diagram"><img src="../diagrams/middleware-chain.svg" alt="Chain(AutoAck, InjectMessageID)(handler): m1 passes AutoAck, then InjectMessageID, then the handler; nil returns through both and AutoAck acks"></div>
+
+```go [Code]
 handler := goflux.Chain[Event](
 	middleware.RetryAck[Event](middleware.NewBackoffRetryPolicy(time.Second, 5*time.Minute)),
 	middleware.KeepAlive[Event](10*time.Second),
 )(importHandler)
 ```
+
+:::
 
 `NewBackoffRetryPolicy` grows the nak delay with `msg.Delivery().NumDelivered`; see [Pull Consumer](/guide/patterns/pull-consumer).
 

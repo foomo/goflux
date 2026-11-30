@@ -1,4 +1,4 @@
-# Telemetry
+# OpenTelemetry
 
 OpenTelemetry instrumentation is built into goflux transports, not added as middleware. Each transport creates a `Telemetry` instance and calls its recording methods around publish and process operations.
 
@@ -31,10 +31,12 @@ if err != nil {
 
 ## Recording Methods
 
+`messagingconv` is `go.opentelemetry.io/otel/semconv/v1.41.0/messagingconv`.
+
 ### RecordPublish
 
 ```go
-func (t *Telemetry) RecordPublish(ctx context.Context, subject string, system SystemAttr, fn func(context.Context) error) error
+func (t *Telemetry) RecordPublish(ctx context.Context, subject string, system messagingconv.SystemAttr, fn func(context.Context) error) error
 ```
 
 Opens a **producer** span named `send <subject>` (or `send <template>` when a destination template is derived, `SpanKindProducer`), executes `fn`, then records duration and sent-message counter. The `system` attribute identifies the transport (e.g. `"nats"`, `"http"`).
@@ -42,7 +44,7 @@ Opens a **producer** span named `send <subject>` (or `send <template>` when a de
 ### RecordProcess
 
 ```go
-func (t *Telemetry) RecordProcess(ctx context.Context, subject string, system SystemAttr, fn func(context.Context) error, opts ...ProcessOption) error
+func (t *Telemetry) RecordProcess(ctx context.Context, subject string, system messagingconv.SystemAttr, fn func(context.Context) error, opts ...ProcessOption) error
 ```
 
 Opens a **consumer** span named `process <subject>` (or `process <template>` when a destination template is derived, `SpanKindConsumer`), executes `fn`, then records duration and consumed-message counter. Pass `WithRemoteSpanContext` to attach the producer span as a link for async transports.
@@ -50,7 +52,7 @@ Opens a **consumer** span named `process <subject>` (or `process <template>` whe
 ### RecordFetch
 
 ```go
-func (t *Telemetry) RecordFetch(ctx context.Context, subject string, system SystemAttr, count int, fn func(context.Context) error) error
+func (t *Telemetry) RecordFetch(ctx context.Context, subject string, system messagingconv.SystemAttr, count int, fn func(context.Context) error) error
 ```
 
 Opens a **consumer** span named `receive <subject>` (or `receive <template>` when a destination template is derived, `SpanKindConsumer`) for pull-based fetch operations. Records the batch message count alongside the standard duration and counter metrics.
@@ -58,7 +60,7 @@ Opens a **consumer** span named `receive <subject>` (or `receive <template>` whe
 ### RecordRequest
 
 ```go
-func (t *Telemetry) RecordRequest(ctx context.Context, subject string, system SystemAttr, fn func(context.Context) error) error
+func (t *Telemetry) RecordRequest(ctx context.Context, subject string, system messagingconv.SystemAttr, fn func(context.Context) error) error
 ```
 
 Opens a **client** span named `send <subject>` (or `send <template>` when a destination template is derived, `SpanKindClient`) for request-reply calls. Records duration and sent-message counter.
@@ -84,13 +86,13 @@ All metrics follow OpenTelemetry messaging semantic conventions.
 | `goflux.consumer.lag` | Observable Gauge | Messages waiting in subscriber buffer |
 | `goflux.processor.ack.outcome` | Counter | Ack / nak / nak_with_delay / term outcomes per subject |
 
-Each metric carries `messaging.destination.name` (subject) and `error.type` attributes. With `WithDestinationTemplate`, the send, consume and duration metrics can carry `messaging.destination.template` instead of `messaging.destination.name`.
+The `messaging.*` metrics carry `messaging.destination.name` (subject) and `error.type`. `goflux.processor.ack.outcome` carries `goflux.ack.action`, the destination and `goflux.ack.error` (bool). `goflux.consumer.lag` carries only `messaging.destination.name`. With `WithDestinationTemplate`, every other metric can carry `messaging.destination.template` instead of `messaging.destination.name`.
 
 ## Metric Cardinality {#metric-cardinality}
 
 Every distinct subject on a metric creates its own time series. Subjects that embed unbounded values, such as `orders.<id>.created`, therefore create one series per ID.
 
-Consumer metrics record the subject passed to `Subscribe`, not each message's subject. A single wildcard subscription such as `orders.*.created` produces one series. Publishers only have the concrete subject, so use `WithDestinationTemplate` to map it to a template:
+Consumer metrics record the subject passed to `Subscribe`, not each message's subject. A single wildcard subscription such as `orders.*.created` produces one series. The exception is `goflux.processor.ack.outcome`: `RetryAck` records each message's concrete subject, so bound it with `WithDestinationTemplate` and `RetryAckWithTelemetry`. Publishers only have the concrete subject, so use `WithDestinationTemplate` to map it to a template:
 
 ```go
 tel, err := goflux.NewTelemetry(
@@ -141,7 +143,7 @@ goflux provides three propagation methods on `Telemetry` for different transport
 func (t *Telemetry) InjectContext(ctx context.Context, carrier propagation.TextMapCarrier)
 ```
 
-Called on the **publish side** to inject the current span context into transport headers (NATS headers, HTTP headers). All transports call this automatically during `Publish`.
+Called on the **publish side** to inject the current span context into transport headers (NATS headers, HTTP headers). The NATS, JetStream and HTTP transports call this automatically during `Publish`. The in-process channel transport has no wire headers and does not propagate trace context.
 
 ### ExtractContext (synchronous transports)
 
@@ -184,6 +186,7 @@ goflux supports an opt-in business-level message ID that is propagated across tr
 ```go
 // Set before publishing
 ctx = goflux.WithMessageID(ctx, "order-42")
+pub.Publish(ctx, "orders.created", event)
 
 // Read in a handler
 id := goflux.MessageID(ctx)
