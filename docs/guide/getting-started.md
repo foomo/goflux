@@ -51,10 +51,7 @@ func main() {
 	// Create the in-process bus, publisher, and subscriber.
 	bus := channel.NewBus[OrderEvent]()
 	pub := channel.NewPublisher(bus)
-	sub, err := channel.NewSubscriber(bus, 8) // bufSize controls backpressure
-	if err != nil {
-		panic(err)
-	}
+	sub := channel.NewSubscriber(bus, 8) // bufSize controls backpressure
 
 	// Define a handler -- same signature regardless of transport.
 	received := make(chan struct{})

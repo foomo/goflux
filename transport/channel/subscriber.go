@@ -2,7 +2,6 @@ package channel
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"sync"
 
@@ -20,15 +19,10 @@ type Subscriber[T any] struct {
 
 // NewSubscriber returns a Subscriber that reads from bus, buffering up to
 // bufSize messages before Subscribe applies backpressure.
-func NewSubscriber[T any](bus *Bus[T], bufSize int, opts ...Option) (*Subscriber[T], error) {
+func NewSubscriber[T any](bus *Bus[T], bufSize int, opts ...Option) *Subscriber[T] {
 	cfg := applyOpts(opts)
 
-	s := &Subscriber[T]{bus: bus, bufSize: bufSize, tel: cfg.tel}
-	if _, err := s.tel.RegisterLag("go_channel", s.Len); err != nil {
-		return nil, fmt.Errorf("channel subscriber: register lag gauge: %w", err)
-	}
-
-	return s, nil
+	return &Subscriber[T]{bus: bus, bufSize: bufSize, tel: cfg.tel}
 }
 
 // Len reports the number of messages currently buffered, or 0 if no
@@ -52,6 +46,8 @@ func (s *Subscriber[T]) Subscribe(ctx context.Context, subject string, handler g
 
 // SubscribeWithReady behaves like [Subscriber.Subscribe] but invokes ready once
 // the channel is registered on the bus, then blocks until ctx is cancelled.
+// While it runs, the goflux.consumer.lag gauge reports the buffered messages
+// for subject.
 //
 // Bus registration is an in-process, mutex-guarded operation, so it is already
 // complete when it returns; ready exists to satisfy [goflux.ReadySubscriber] and
@@ -59,6 +55,10 @@ func (s *Subscriber[T]) Subscribe(ctx context.Context, subject string, handler g
 // transport.
 func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, handler goflux.Handler[T], ready func()) error {
 	ch := make(chan goflux.Message[T], s.bufSize)
+
+	// Report this subscription's own buffer: s.ch only holds the latest one.
+	unregisterLag := s.tel.RegisterLag(subject, func() int64 { return int64(len(ch)) })
+
 	s.mu.Lock()
 	s.ch = ch
 	s.mu.Unlock()
@@ -69,8 +69,12 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 	defer func() {
 		s.bus.unsubscribe(subject, ch)
 		s.mu.Lock()
-		s.ch = nil
+		if s.ch == ch {
+			s.ch = nil
+		}
 		s.mu.Unlock()
+
+		unregisterLag()
 	}()
 
 	for {

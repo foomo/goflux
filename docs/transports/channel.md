@@ -34,7 +34,7 @@ func NewPublisher[T any](bus *Bus[T], opts ...Option) *Publisher[T]
 ## Subscriber
 
 ```go
-func NewSubscriber[T any](bus *Bus[T], bufSize int, opts ...Option) (*Subscriber[T], error)
+func NewSubscriber[T any](bus *Bus[T], bufSize int, opts ...Option) *Subscriber[T]
 ```
 
 `bufSize` controls the internal channel buffer. A zero value means unbuffered (strict synchronous handoff). `Subscribe` blocks until the context is cancelled.
@@ -89,10 +89,7 @@ func main() {
 
 	pub := channel.NewPublisher[Event](bus)
 
-	sub, err := channel.NewSubscriber[Event](bus, 16) // buffered channel of 16
-	if err != nil {
-		log.Fatal(err)
-	}
+	sub := channel.NewSubscriber[Event](bus, 16) // buffered channel of 16
 
 	// Subscribe in a goroutine -- SubscribeWithReady blocks until ctx is
 	// cancelled, and signals once the channel is registered on the bus.
