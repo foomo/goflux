@@ -2,7 +2,7 @@
 
 Package `github.com/foomo/goflux/transport/jetstream`
 
-The JetStream transport provides durable, acknowledged messaging on top of NATS JetStream. It supports both push and pull consumers through the unified `Subscriber[T]` interface, with auto or manual ack.
+The JetStream transport provides durable, acknowledged messaging on top of NATS JetStream. It consumes JetStream pull consumers (`jetstream.Consumer`) through the `Subscriber[T]` interface, with auto or manual ack. Push consumers (`jetstream.PushConsumer`) are not supported.
 
 ## Interfaces
 
@@ -29,7 +29,7 @@ func NewPublisher[T any](js jetstream.JetStream, encoder goencode.Encoder[T, []b
 func NewSubscriber[T any](consumer jetstream.Consumer, decoder goencode.Decoder[T, []byte], opts ...Option) *Subscriber[T]
 ```
 
-`Subscribe` starts a consumption loop using the JetStream consumer's `Consume()` method, which works for both push and pull consumers. It blocks until the context is cancelled, then stops the consume context. Decode failures cause the message to be terminated (`msg.Term()`).
+`Subscribe` starts a consumption loop using the pull consumer's `Consume()` method. It blocks until the context is cancelled, then stops the consume context. Decode failures cause the message to be terminated (`msg.Term()`).
 
 ```go
 func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, handler goflux.Handler[T], ready func()) error
@@ -61,7 +61,7 @@ With `WithManualAck()`, the handler is responsible for calling the appropriate m
 func NewStream(ctx context.Context, nc *nats.Conn, cfg jetstream.StreamConfig, opts ...jetstream.JetStreamOpt) (jetstream.JetStream, error)
 ```
 
-`NewStream` is a convenience function that creates a `jetstream.JetStream` handle and idempotently creates the stream described by `cfg`. If the stream already exists, the error is suppressed. The operation has a 10-second timeout.
+`NewStream` is a convenience function that creates a `jetstream.JetStream` handle and creates the stream described by `cfg`, or updates it to `cfg` if it already exists (`CreateOrUpdateStream`). An incompatible update returns an error. The operation has a 10-second timeout.
 
 ## Options
 
@@ -77,7 +77,7 @@ func NewStream(ctx context.Context, nc *nats.Conn, cfg jetstream.StreamConfig, o
 - **OTel context propagation** -- uses span links (not parent-child) because async messaging is temporally decoupled. The producer's span context is extracted and attached as a link on the consumer span.
 - **Message ID** -- if `goflux.MessageID(ctx)` is set, it is propagated via the `X-Message-ID` header.
 
-## Push Subscriber with Auto-Ack
+## Subscriber with Auto-Ack
 
 ```go
 package main
@@ -87,7 +87,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/foomo/goencode/json"
+	json "github.com/foomo/goencode/json/v1"
 	"github.com/foomo/goflux"
 	gofluxjs "github.com/foomo/goflux/transport/jetstream"
 	"github.com/nats-io/nats.go"
@@ -169,7 +169,7 @@ go func() {
 
 ## Pull Consumer with Subscriber
 
-JetStream pull consumers use the same `Subscriber[T]` interface. Configure the JetStream consumer with `AckPolicy: jetstream.AckExplicitPolicy` and use `WithManualAck()` combined with middleware for ack control:
+Use `WithManualAck()` combined with middleware for ack control. `AckPolicy: jetstream.AckExplicitPolicy` is the nats.go default and is shown for clarity:
 
 ```go
 cons, _ := js.CreateOrUpdateConsumer(ctx, "EVENTS", jetstream.ConsumerConfig{
@@ -180,8 +180,8 @@ cons, _ := js.CreateOrUpdateConsumer(ctx, "EVENTS", jetstream.ConsumerConfig{
 codec := json.NewCodec[Event]()
 sub := gofluxjs.NewSubscriber[Event](cons, codec.Decode, gofluxjs.WithManualAck())
 
-// Use ToStream + goflow for bounded concurrency.
-stream := goflux.ToStream[Event](ctx, sub, "events.created", 16)
+// Use bridge.ToStream + goflow for bounded concurrency.
+stream := bridge.ToStream[Event](ctx, sub, "events.created", 16)
 
 policy := middleware.NewRetryPolicy(5 * time.Second)
 go func() {

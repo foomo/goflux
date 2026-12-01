@@ -20,7 +20,11 @@ type Header map[string][]string
 
 Attach headers to outgoing messages by storing them in the context with `goflux.WithHeader`:
 
-```go
+::: code-group
+
+<div class="vp-block active" data-title="Diagram"><img src="../../diagrams/headers.svg" alt="The publisher reads X-Tenant-ID from the context header; NATS and HTTP carry it as X-Goflux-X-Tenant-ID; the subscriber strips the prefix and the handler reads X-Tenant-ID from msg.Header"></div>
+
+```go [Code]
 package main
 
 import (
@@ -56,6 +60,8 @@ func main() {
 }
 ```
 
+:::
+
 ## Reading Headers in a Handler
 
 Headers arrive on `msg.Header`:
@@ -89,11 +95,11 @@ _ = pub.Publish(ctx, "orders.created", event)
 
 ### NATS and JetStream
 
-Headers from the context are merged directly into the NATS message headers. On the subscriber side, the full NATS header map is exposed as `msg.Header`.
+goflux headers are sent as NATS headers with the `X-Goflux-` prefix, like on HTTP. The subscriber extracts only the prefixed keys, strips the prefix, and exposes them as `msg.Header`. Trace context and message ID headers are not part of `msg.Header`.
 
 ```go
-// Publisher side: goflux.Header values are added to nats.Header
-// Subscriber side: msg.Header contains the full nats.Header
+// Publisher sends: X-Goflux-X-Tenant-ID: acme
+// Subscriber receives: msg.Header = {"X-Tenant-ID": ["acme"]}
 ```
 
 ### HTTP
@@ -111,7 +117,7 @@ This prefixing avoids collisions with standard HTTP headers and transport-level 
 
 ## Automatic Propagation
 
-Trace context (W3C Trace Context) and message ID (`X-Message-ID`) are propagated automatically by the transports. They do not flow through the `Header` field -- they use dedicated context keys and transport-specific mechanisms:
+Trace context (W3C Trace Context) and message ID (`X-Message-ID`) are sent automatically by the NATS, JetStream and HTTP transports. They do not flow through the `Header` field -- they use dedicated context keys and transport-specific mechanisms:
 
 ```go
 // Message ID — set via context, not Header.
