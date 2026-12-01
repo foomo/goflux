@@ -113,7 +113,7 @@ type ReadySubscriber[T any] interface {
 }
 ```
 
-`ready` is called at most once, only after the subscription is established, and never after `SubscribeWithReady` returns. If registration fails, the error is returned and `ready` is never called. `ready` must not block.
+`ready` is called at most once, only after the subscription is established, and never after `SubscribeWithReady` returns. If registration fails, the error is returned and `ready` is never called. An error returned after `ready` was called means the subscription was established, and then either lost (for example a deleted JetStream ephemeral consumer) or not cleaned up on context cancellation (for example a NATS unsubscribe on a closed connection). `ready` must not block.
 
 ::: code-group
 

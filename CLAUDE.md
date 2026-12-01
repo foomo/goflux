@@ -69,7 +69,7 @@ transports are swapped without touching handler code.
 |------------------------|---------------------|--------------------------------------------------------------------------------------------------------------------------------|
 | `transport/channel/`   | In-process channels | Root module. `Bus[T]` broker, backpressure by blocking, no codec needed                                                        |
 | `transport/nats/`      | NATS core           | Own `go.mod`. Wraps `*nats.Conn`, publisher takes `goencode.Encoder[T, []byte]`, subscriber takes `goencode.Decoder[T, []byte]`, no ack/nack |
-| `transport/jetstream/` | NATS JetStream      | Own `go.mod`. Pull consumers only, ack/nak/term, `WithManualAck`                                                             |
+| `transport/jetstream/` | NATS JetStream      | Own `go.mod`. Pull consumers only, ack/nak/term, `WithManualAck`, `WithConsumeOpts`, `WithConsumeErrHandler` |
 | `transport/http/`      | HTTP POST           | Root module. Publisher POSTs to `{baseURL}/{subject}`, Subscriber exposes `http.ServeMux` (does not own listener)              |
 | `bridge/`              | goflow stream       | Own `go.mod`, isolates goflow dependency from root module                                                                      |
 
@@ -145,10 +145,14 @@ uses `gofuncy.StartWithReady` (`ToChan`) and `gofuncy.GoWithCancel` (`KeepAlive`
 
 ## Key Design Rules
 
-- `Subscribe` always blocks until ctx is cancelled — run in a goroutine
+- `Subscribe` blocks until ctx is cancelled or a terminal error ends it (e.g. a deleted JetStream ephemeral consumer) —
+  run in a goroutine
 - `ReadySubscriber[T]` adds `SubscribeWithReady(ctx, subject, handler, ready)`. Every transport implements it; the
   package-level `SubscribeWithReady` helper falls back to `Subscribe` (calling `ready()` first) for third-party
-  subscribers. `ready` fires at most once, only on successful registration, never after the call returns. Sequence
+  subscribers. `ready` fires at most once, only on successful registration, never after the call returns
+  (the fallback breaks this: it fires `ready` even if `Subscribe` then fails). An error after `ready` means the
+  subscription was lost later (e.g. a deleted ephemeral JetStream consumer) or cleanup on cancel failed (e.g. NATS
+  unsubscribe on a closed connection). Sequence
   publishes on it — never on `time.Sleep`. NATS `Responder` has the analogous `ServeWithReady`
 - Transport constructors do not own connections — caller connects and closes
 - `Close` is a no-op on all transports; the caller owns connections and inner publishers
