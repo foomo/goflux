@@ -8,7 +8,13 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-// NewStream creates or updates a JetStream stream configuration and returns a JetStream instance for further operations.
+// NewStream returns a JetStream instance for nc and creates the stream
+// described by cfg, or updates it if it already exists.
+//
+// Use it for local development, tests and single-instance tools. In
+// production, provision streams and consumers externally (for example with
+// NACK on Kubernetes): get the instance with jetstream.New and look up
+// consumers with jetstream.JetStream.Consumer.
 func NewStream(ctx context.Context, nc *nats.Conn, cfg jetstream.StreamConfig, opts ...jetstream.JetStreamOpt) (jetstream.JetStream, error) {
 	js, err := jetstream.New(nc, opts...)
 	if err != nil {

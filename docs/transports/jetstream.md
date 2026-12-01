@@ -92,6 +92,28 @@ The consumer can disappear while `Subscribe` is running: it is deleted, or a NAT
 
 Something must recreate the stream and consumer after state loss. With [NACK](https://github.com/nats-io/nack), run the controller with `--control-loop`: it re-applies Stream and Consumer resources every `--sync-interval` (default 1m). The default (legacy) mode only acts on resource changes and does not recreate resources lost on the server.
 
+## Provisioning streams and consumers
+
+In production, provision streams and consumers outside the application, for example with [NACK](https://github.com/nats-io/nack) on Kubernetes or with the `nats` CLI, and look them up in the application:
+
+```go
+js, err := jetstream.New(nc)
+if err != nil {
+	return err
+}
+
+cons, err := js.Consumer(ctx, "ORDERS", "orders_worker") // provisioned externally
+if err != nil {
+	return err // not provisioned yet: fail at startup, or retry here
+}
+
+sub := gofluxjs.NewSubscriber(cons, codec.Decode)
+```
+
+Externally provisioned consumers are durable, so every stop `Subscribe` can see is handled in place: a deleted consumer is picked up again once it is recreated, a rejected pull is retried, a closed connection blocks until the context is cancelled. `Subscribe` never returns on its own, which matters when a returning subscription ends the process: all replicas would stop at once. Only an ephemeral consumer that is deleted makes `Subscribe` return, because nothing but a restart of the process can recreate it.
+
+`NewStream` and `ConsumerConfig` create resources from the application. Use them for local development, tests and single-instance tools. Their ephemeral consumer is deleted by the server after 5s without a subscriber (for example during a connection outage), and that deletion is not reported, so `Subscribe` retries without a consumer until the process restarts.
+
 ## Subscriber with Auto-Ack
 
 ```go
