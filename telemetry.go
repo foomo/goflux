@@ -379,14 +379,6 @@ func (t *Telemetry) RecordRequest(ctx context.Context, subject string, system se
 	return err
 }
 
-// RegisterLag registers the goflux.consumer.lag observable gauge.
-// Uses the meter provider that was passed to [NewTelemetry].
-func (t *Telemetry) RegisterLag(subject string, lagFn func() int64) (metric.Int64ObservableGauge, error) {
-	lag, err := gofluxconv.NewConsumerLag(t.mp.Meter(instrName), subject, lagFn)
-
-	return lag.Inst(), err
-}
-
 // RecordAckOutcome records an acknowledgment outcome (ack, nak, nak_with_delay,
 // term) with an optional error label when the ack operation itself fails.
 // The subject is mapped through [WithDestinationTemplate] when configured.

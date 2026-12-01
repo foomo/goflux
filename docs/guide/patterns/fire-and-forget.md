@@ -44,10 +44,7 @@ func main() {
 	// Publisher and subscriber are both bound to the same bus.
 	pub := channel.NewPublisher[OrderCreated](bus)
 
-	sub, err := channel.NewSubscriber[OrderCreated](bus, 16) // buffer size 16
-	if err != nil {
-		log.Fatal(err)
-	}
+	sub := channel.NewSubscriber[OrderCreated](bus, 16) // buffer size 16
 
 	// Subscribe blocks until ctx is cancelled — run it in a goroutine and wait
 	// for readiness before publishing.

@@ -68,7 +68,7 @@ func main() {
 
   bus := channel.NewBus[string]()
   pub := channel.NewPublisher(bus)
-  sub, _ := channel.NewSubscriber(bus, 1)
+  sub := channel.NewSubscriber(bus, 1)
 
   // Subscribe blocks, so run it in a goroutine. SubscribeWithReady signals once
   // the subscription is live, so the publish below cannot be lost.

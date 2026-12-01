@@ -2,9 +2,7 @@ package channel
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
-	"sync"
 
 	"github.com/foomo/goflux"
 )
@@ -14,34 +12,14 @@ type Subscriber[T any] struct {
 	bus     *Bus[T]
 	bufSize int
 	tel     *goflux.Telemetry
-	mu      sync.RWMutex
-	ch      chan goflux.Message[T]
 }
 
 // NewSubscriber returns a Subscriber that reads from bus, buffering up to
 // bufSize messages before Subscribe applies backpressure.
-func NewSubscriber[T any](bus *Bus[T], bufSize int, opts ...Option) (*Subscriber[T], error) {
+func NewSubscriber[T any](bus *Bus[T], bufSize int, opts ...Option) *Subscriber[T] {
 	cfg := applyOpts(opts)
 
-	s := &Subscriber[T]{bus: bus, bufSize: bufSize, tel: cfg.tel}
-	if _, err := s.tel.RegisterLag("go_channel", s.Len); err != nil {
-		return nil, fmt.Errorf("channel subscriber: register lag gauge: %w", err)
-	}
-
-	return s, nil
-}
-
-// Len reports the number of messages currently buffered, or 0 if no
-// subscription is active.
-func (s *Subscriber[T]) Len() int64 {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	if s.ch == nil {
-		return 0
-	}
-
-	return int64(len(s.ch))
+	return &Subscriber[T]{bus: bus, bufSize: bufSize, tel: cfg.tel}
 }
 
 // Subscribe registers handler for subject. The call blocks until ctx is
@@ -59,19 +37,11 @@ func (s *Subscriber[T]) Subscribe(ctx context.Context, subject string, handler g
 // transport.
 func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, handler goflux.Handler[T], ready func()) error {
 	ch := make(chan goflux.Message[T], s.bufSize)
-	s.mu.Lock()
-	s.ch = ch
-	s.mu.Unlock()
 	s.bus.subscribe(subject, ch)
 
 	ready()
 
-	defer func() {
-		s.bus.unsubscribe(subject, ch)
-		s.mu.Lock()
-		s.ch = nil
-		s.mu.Unlock()
-	}()
+	defer s.bus.unsubscribe(subject, ch)
 
 	for {
 		select {

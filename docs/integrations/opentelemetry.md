@@ -65,14 +65,6 @@ func (t *Telemetry) RecordRequest(ctx context.Context, subject string, system me
 
 Opens a **client** span named `send <subject>` (or `send <template>` when a destination template is derived, `SpanKindClient`) for request-reply calls. Records duration and sent-message counter.
 
-### RegisterLag
-
-```go
-func (t *Telemetry) RegisterLag(subject string, lagFn func() int64) (metric.Int64ObservableGauge, error)
-```
-
-Registers an observable gauge that periodically reports the number of messages waiting in a subscriber buffer.
-
 ## Metrics
 
 All metrics follow OpenTelemetry messaging semantic conventions.
@@ -83,10 +75,9 @@ All metrics follow OpenTelemetry messaging semantic conventions.
 | `messaging.client.consumed.messages` | Counter | Messages consumed or fetched |
 | `messaging.client.operation.duration` | Histogram | Publish and request duration (s) |
 | `messaging.process.duration` | Histogram | Handler processing and fetch duration (s) |
-| `goflux.consumer.lag` | Observable Gauge | Messages waiting in subscriber buffer |
 | `goflux.processor.ack.outcome` | Counter | Ack / nak / nak_with_delay / term outcomes per subject |
 
-The `messaging.*` metrics carry `messaging.destination.name` (subject) and `error.type`. `goflux.processor.ack.outcome` carries `goflux.ack.action`, the destination and `goflux.ack.error` (bool). `goflux.consumer.lag` carries only `messaging.destination.name`. With `WithDestinationTemplate`, every other metric can carry `messaging.destination.template` instead of `messaging.destination.name`.
+The `messaging.*` metrics carry `messaging.destination.name` (subject) and `error.type`. `goflux.processor.ack.outcome` carries `goflux.ack.action`, the destination and `goflux.ack.error` (bool). With `WithDestinationTemplate`, every metric can carry `messaging.destination.template` instead of `messaging.destination.name`.
 
 ## Metric Cardinality {#metric-cardinality}
 
@@ -108,7 +99,7 @@ tel, err := goflux.NewTelemetry(
 
 - A non-empty result is recorded as `messaging.destination.template` in place of `messaging.destination.name`, never both.
 - An empty result keeps `messaging.destination.name` for that call.
-- Applies to metrics from `RecordPublish`, `RecordProcess`, `RecordFetch`, `RecordRequest` and `RecordAckOutcome`. `goflux.consumer.lag` still records the concrete subject.
+- Applies to metrics from `RecordPublish`, `RecordProcess`, `RecordFetch`, `RecordRequest` and `RecordAckOutcome`.
 - `middleware.RetryAck` records ack outcomes through its own `Telemetry`; pass the transport's instance with `middleware.RetryAckWithTelemetry` so the same template applies.
 - Also applies to span names: the same template replaces the subject in `{operation} {subject}` when one is derived. Span attributes always keep `messaging.destination.name` (the concrete subject) and additionally set `messaging.destination.template` when a template is derived — never dropping the concrete name.
 - `fn` runs on every recorded operation and must be cheap and safe for concurrent use.

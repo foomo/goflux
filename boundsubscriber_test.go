@@ -19,10 +19,7 @@ func ExampleBindSubscriber() {
 	bus := channel.NewBus[Event]()
 	pub := channel.NewPublisher(bus)
 
-	sub, err := channel.NewSubscriber(bus, 1)
-	if err != nil {
-		panic(err)
-	}
+	sub := channel.NewSubscriber(bus, 1)
 
 	// BindSubscriber fixes the subject to "orders".
 	bound := goflux.BindSubscriber[Event](sub, "orders")
