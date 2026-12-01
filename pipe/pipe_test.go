@@ -349,6 +349,46 @@ func TestNewFlatMap(t *testing.T) {
 	assert.Equal(t, "order-1", received[0].OrderID)
 }
 
+// TestNewFlatMap_derivesItemMessageIDs asserts that a message ID in the
+// publish context yields one ID per item, so a deduplicating transport stores
+// every item.
+func TestNewFlatMap_derivesItemMessageIDs(t *testing.T) {
+	ctx := t.Context()
+
+	dstBus := channel.NewBus[LineItem]()
+	dstPub := channel.NewPublisher(dstBus)
+	dstSub := channel.NewSubscriber(dstBus, 1)
+
+	dstCh := make(chan goflux.Message[LineItem], 2)
+
+	gofuncy.StartWithReady(ctx, func(ctx context.Context, ready gofuncy.ReadyFunc) error {
+		return goflux.SubscribeWithReady(ctx, dstSub, "orders", func(_ context.Context, msg goflux.Message[LineItem]) error {
+			dstCh <- msg
+
+			return nil
+		}, ready)
+	}, gofuncy.WithName("dst-subscriber"))
+
+	handler := pipe.NewFlatMap[Order, LineItem](dstPub, func(_ context.Context, msg goflux.Message[Order]) ([]LineItem, error) {
+		return []LineItem{{Item: "widget"}, {Item: "gadget"}}, nil
+	})
+
+	require.NoError(t, handler(goflux.WithMessageID(ctx, "m1"), goflux.NewMessage("orders", Order{ID: "order-1"})))
+
+	var ids []string
+
+	for range 2 {
+		select {
+		case msg := <-dstCh:
+			ids = append(ids, msg.ID)
+		case <-time.After(time.Second):
+			t.Fatal("timeout waiting for message")
+		}
+	}
+
+	assert.Equal(t, []string{"m1-0", "m1-1"}, ids)
+}
+
 func TestNewFlatMap_flatMapErrorReturnsToTransport(t *testing.T) {
 	flatMapErr := errors.New("flatmap failed")
 

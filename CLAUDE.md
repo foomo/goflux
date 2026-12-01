@@ -69,7 +69,7 @@ transports are swapped without touching handler code.
 |------------------------|---------------------|--------------------------------------------------------------------------------------------------------------------------------|
 | `transport/channel/`   | In-process channels | Root module. `Bus[T]` broker, backpressure by blocking, no codec needed                                                        |
 | `transport/nats/`      | NATS core           | Own `go.mod`. Wraps `*nats.Conn`, publisher takes `goencode.Encoder[T, []byte]`, subscriber takes `goencode.Decoder[T, []byte]`, no ack/nack |
-| `transport/jetstream/` | NATS JetStream      | Own `go.mod`. Pull consumers only, ack/nak/term, `WithManualAck`, `WithConsumeOpts`, `WithConsumeErrHandler`; message ID sent as `Nats-Msg-Id` |
+| `transport/jetstream/` | NATS JetStream      | Own `go.mod`. Pull consumers only, ack/nak/term, `WithManualAck`, `WithConsumeOpts`, `WithConsumeErrHandler`; message ID sent as `Nats-Msg-Id` (dedup) |
 | `transport/http/`      | HTTP POST           | Root module. Publisher POSTs to `{baseURL}/{subject}`, Subscriber exposes `http.ServeMux` (does not own listener)              |
 | `bridge/`              | goflow stream       | Own `go.mod`, isolates goflow dependency from root module                                                                      |
 
@@ -111,7 +111,7 @@ middleware lives in `github.com/foomo/goflux/middleware`:
 - `middleware.RetryAck[T](policy)` — retry-policy-aware ack (nak/nak-with-delay/term based on error and
   `msg.Delivery()`); `NewBackoffRetryPolicy` grows the delay with `Delivery.NumDelivered`
 - `middleware.KeepAlive[T](interval)` — periodic `msg.InProgress()` for long-running handlers (place inside RetryAck)
-- `middleware.InjectMessageID[T]()` / `middleware.InjectHeader[T]()` — inject header values into context
+- `middleware.InjectHeader[T]()` — inject `msg.Header` into context
 - `middleware.ForwardMessageID[T]()` — opt-in: put the received `msg.ID` into ctx so publishes carry it
 
 ### Telemetry
@@ -133,11 +133,13 @@ reads OTel globals unless overridden by `WithTracerProvider` / `WithMeterProvide
   Context)
 - `Telemetry.InjectContext(ctx, carrier)` / `Telemetry.ExtractContext(ctx, carrier)` — use the Telemetry's propagator
   (the global one unless `WithPropagator` is set)
-- `WithMessageID(ctx, id)` / `MessageID(ctx)` — opt-in business-level message ID for outgoing publishes, sent via
-  `X-Message-ID` header and attached as `messaging.message.id` span attribute. Subscribers expose the received ID as
-  `Message.ID` (like `Header`) and never put it into the handler ctx, so publishes from a handler do not inherit it
-  (JetStream would dedup them via `Nats-Msg-Id`). Transports pass it to `RecordProcess` via `WithProcessMessageID`;
-  responders record it on the span only
+- `WithMessageID(ctx, id)` / `MessageID(ctx)` — opt-in message ID for outgoing publishes with NATS `Nats-Msg-Id`
+  semantics (one ID per message, reused only on retry). Sent as `Nats-Msg-Id` on NATS/JetStream and `X-Message-ID` on
+  HTTP; attached as `messaging.message.id` span attribute. JetStream drops duplicates within the stream's `Duplicates`
+  window: `Publish` returns nil and sets `goflux.message.duplicate` on the span. Subscribers expose the received ID as
+  `Message.ID` (like `Header`) and never put it into the handler ctx, so publishes from a handler do not inherit it.
+  Transports pass it to `RecordProcess` via `WithProcessMessageID`; responders record it on the span only.
+  `pipe.NewFlatMap` derives `<id>-<index>` per item
 - New transports crossing process boundaries should call `InjectContext` on publish and `ExtractContext` on subscribe
 
 ### Goroutine Management

@@ -3,6 +3,7 @@ package pipe
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -104,9 +105,10 @@ func NewMap[T, U any](pub goflux.Publisher[U], mapFn MapFunc[T, U], opts ...MapO
 // If a publish fails mid-batch, items already published are NOT rolled back —
 // downstream consumers must be idempotent or deduplicate.
 //
-// Every item is published with the same context, so with
-// middleware.ForwardMessageID all items carry the same message ID, and a
-// deduplicating transport such as JetStream keeps only the first one.
+// If the context carries a message ID (for example forwarded by
+// middleware.ForwardMessageID), item i is published with the ID "<id>-<i>",
+// so a retried handler publishes the same IDs again and a deduplicating
+// transport such as JetStream stores every item once.
 func NewFlatMap[T, U any](pub goflux.Publisher[U], fn FlatMapFunc[T, U], opts ...MapOption[T, U]) goflux.Handler[T] {
 	cfg := newMapConfig(opts)
 
@@ -131,9 +133,15 @@ func NewFlatMap[T, U any](pub goflux.Publisher[U], fn FlatMapFunc[T, U], opts ..
 		}
 
 		ctx = goflux.WithHeader(ctx, msg.Header)
+		id := goflux.MessageID(ctx)
 
-		for _, item := range items {
-			if err := pub.Publish(ctx, msg.Subject, item); err != nil {
+		for i, item := range items {
+			itemCtx := ctx
+			if id != "" {
+				itemCtx = goflux.WithMessageID(ctx, id+"-"+strconv.Itoa(i))
+			}
+
+			if err := pub.Publish(itemCtx, msg.Subject, item); err != nil {
 				observeDeadLetter(span, cfg.deadLetter, ctx, msg, err)
 				span.AddEvent("pipe.publish_error", trace.WithAttributes(
 					attribute.String("pipe.error", err.Error()),

@@ -97,7 +97,7 @@ func (r *Responder[Req, Resp]) ServeWithReady(
 			sp.SetAttributes(gsemconv.ReplyBodySize(len(b)))
 
 			return msg.Respond(b)
-		}, goflux.WithRemoteSpanContext(remoteSpanCtx), goflux.WithProcessMessageID(msg.Header.Get(goflux.MessageIDHeader)))
+		}, goflux.WithRemoteSpanContext(remoteSpanCtx), goflux.WithProcessMessageID(msg.Header.Get(nats.MsgIdHdr)))
 	})
 	if err != nil {
 		return errors.Join(goflux.ErrSubscribe, goflux.ErrTransport, fmt.Errorf("nats: %w", err))

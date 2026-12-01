@@ -116,13 +116,14 @@ Spans follow OpenTelemetry messaging semantic conventions and are named `{operat
 | `messaging.operation.name` | all spans | `send` / `process` / `receive` |
 | `messaging.operation.type` | transport publish & process spans | `send` / `process` |
 | `messaging.message.body.size` | transport spans | Encoded payload size (bytes) |
-| `messaging.message.id` | when `WithMessageID` is set | Business-level message ID |
+| `messaging.message.id` | when `WithMessageID` is set | Message ID (`Nats-Msg-Id` on NATS) |
 | `messaging.batch.message_count` | fetch spans | Pull batch size |
 | `messaging.consumer.group.name` | NATS / JetStream consumer spans | Queue group (NATS) or durable/consumer name (JetStream) |
 | `goflux.reply.body.size` | request-reply legs | Reply payload size (bytes); a dedicated key so it does not overwrite the request's `messaging.message.body.size` |
 | `goflux.reply.subject` | NATS requester | Subject the reply was received on |
 | `goflux.ack.action` | process spans with `middleware.RetryAck` | `ack` / `nak` / `nak_with_delay` / `term` |
 | `goflux.ack.delivery_count` | process spans with `middleware.RetryAck`, failed messages | Transport-reported delivery count; omitted when the transport does not report one |
+| `goflux.message.duplicate` | JetStream publish spans | `true` when the stream dropped the message as a duplicate of a stored `Nats-Msg-Id` |
 
 ## Context Propagation
 
@@ -172,22 +173,23 @@ err := tel.RecordProcess(ctx, subject, system, handler)
 
 ## Message ID {#message-id}
 
-goflux supports an opt-in business-level message ID that identifies one message. It is sent with the message and attached to spans.
+goflux supports an opt-in message ID with the semantics of the NATS `Nats-Msg-Id` header: it identifies one message, so create it once per message and reuse it only for retries. It is sent with the message and attached to spans.
 
 ```go
 // Set before publishing
-ctx = goflux.WithMessageID(ctx, "order-42")
+ctx = goflux.WithMessageID(ctx, nuid.Next())
 pub.Publish(ctx, "orders.created", event)
 
 // Read in a handler
-id := msg.ID // "order-42"
+id := msg.ID
 ```
 
-- Sent via the `X-Message-ID` header (`goflux.MessageIDHeader`); the channel transport passes it with the message
+- Sent as `Nats-Msg-Id` on NATS and JetStream and as `X-Message-ID` (`goflux.MessageIDHeader`) on HTTP; the channel transport passes it with the message
+- JetStream drops a message whose ID it stored within the stream's `Duplicates` window; the publish returns nil and its span gets `goflux.message.duplicate`
 - Attached as `messaging.message.id` span attribute on publish and process spans
 - Purely opt-in: if not set, no header or attribute is added
 - Not inherited: subscribers expose the received ID as `msg.ID` and never put it into the handler context, so messages published from the handler carry no ID unless the handler sets one. To publish with the same ID, use [`middleware.ForwardMessageID`](/middleware/#forwardmessageid). Request-reply responders record the request ID on the process span only.
-- Correlation across messages comes from trace context, not from the message ID
+- Correlation across messages comes from trace context or a `Header`, not from the message ID
 
 ## Transport System Attributes
 

@@ -2,20 +2,25 @@
 
 v0.12 contains breaking changes. goflux is pre-1.0, so they ship in a minor release.
 
-## Received message ID moved to `Message.ID`
+## Message ID follows NATS `Nats-Msg-Id` semantics
 
-Subscribers no longer put the received message ID into the handler context. They set `msg.ID` instead, the same way `msg.Header` carries received headers. Publishers still read the outgoing ID from `goflux.WithMessageID(ctx)`.
+The message ID set with `goflux.WithMessageID` is now the NATS message ID. It identifies one message: create it once per message and reuse it only when retrying that publish. Entity or correlation IDs belong in a `Header`.
 
-Before, every publish from a handler inherited the received ID. On JetStream the ID is also the `Nats-Msg-Id`, so a handler publishing into the same stream was silently deduplicated.
-
-This change compiles without errors: `goflux.MessageID(ctx)` in a handler now returns `""`.
+- **NATS and JetStream send the ID as `Nats-Msg-Id`** instead of `X-Message-ID`. HTTP still sends `X-Message-ID`.
+- **JetStream deduplicates on it.** A stream drops a message whose ID it stored within `StreamConfig.Duplicates` (default 2 minutes). `Publish` returns nil for the dropped duplicate, like a retry that succeeds, and marks the publish span with `goflux.message.duplicate`. Code that published distinct events with one ID (for example `order.ID`) now loses every event after the first; give each event its own ID.
+- **Subscribers set `msg.ID`** and no longer put the received ID into the handler context, so a handler's publishes do not inherit it (JetStream would drop them as duplicates). `goflux.MessageID(ctx)` in a handler returns `""`; read `msg.ID` instead.
+- **`middleware.InjectMessageID` is removed.** Transports never put the ID into `msg.Header`, so it had nothing to read. Use `middleware.ForwardMessageID` to publish with the received ID; `pipe.NewFlatMap` then derives `<id>-<index>` per item.
+- **`Telemetry.RecordProcess` reads the received ID from `goflux.WithProcessMessageID`** instead of `MessageID(ctx)`. Custom transports pass it explicitly.
+- Request-reply responders record the request ID on the process span only.
 
 ```go
 // Before
-id := goflux.MessageID(ctx)
+ctx = goflux.WithMessageID(ctx, order.ID) // one ID for every event about the order
+id := goflux.MessageID(ctx)               // in a handler
 
 // After
-id := msg.ID
+ctx = goflux.WithMessageID(ctx, nuid.Next()) // one ID per message, reused only on retry
+id := msg.ID                                 // in a handler
 ```
 
 To publish with the received ID, forward it explicitly:
@@ -26,7 +31,7 @@ handler := pipe.New[Event](pub,
 )
 ```
 
-Request-reply responders record the request ID on the process span only. See [Message ID](/integrations/opentelemetry#message-id).
+See [Message ID](/integrations/opentelemetry#message-id).
 
 ## `goflux.consumer.lag` gauge removed
 

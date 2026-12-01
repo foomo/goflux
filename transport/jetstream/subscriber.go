@@ -206,7 +206,7 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 			Subject: msg.Subject(),
 			Payload: v,
 			Header:  extractGofluxHeaders(msg.Headers()),
-			ID:      msg.Headers().Get(goflux.MessageIDHeader),
+			ID:      msg.Headers().Get(jetstream.MsgIDHeader),
 		}.WithAcker(&jsAcker{msg: msg})
 
 		if err := s.tel.RecordProcess(ctx, subject, system, func(ctx context.Context) error {

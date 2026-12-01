@@ -69,7 +69,7 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 			Subject: msg.Subject,
 			Payload: v,
 			Header:  extractGofluxHeaders(msg.Header),
-			ID:      msg.Header.Get(goflux.MessageIDHeader),
+			ID:      msg.Header.Get(nats.MsgIdHdr),
 		}
 
 		if err := s.tel.RecordProcess(ctx, subject, system, func(ctx context.Context) error {
