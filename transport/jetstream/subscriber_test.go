@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,6 +69,70 @@ func ExampleNewSubscriber() {
 
 // Compile-time check: the subscriber supports readiness signalling.
 var _ goflux.ReadySubscriber[Event] = (*fluxjetstream.Subscriber[Event])(nil)
+
+// TestSubscriber_handlerPublishesDoNotInheritMessageID asserts that messages
+// published from a handler do not inherit the received message ID, so the
+// stream does not drop them as duplicates when they land in the same stream.
+func TestSubscriber_handlerPublishesDoNotInheritMessageID(t *testing.T) {
+	t.Parallel()
+
+	type received struct{ msgID, ctxID string }
+
+	got := make(chan received, 1)
+
+	var pub atomic.Pointer[fluxjetstream.Publisher[Event]]
+
+	handler := func(ctx context.Context, msg goflux.Message[Event]) error {
+		if msg.Subject != "consume.run" {
+			return msg.Ack()
+		}
+
+		got <- received{msgID: msg.ID, ctxID: goflux.MessageID(ctx)}
+
+		for i := range 3 {
+			if err := pub.Load().Publish(ctx, "consume.out", Event{ID: fmt.Sprint(i)}); err != nil {
+				return err
+			}
+		}
+
+		return msg.Ack()
+	}
+
+	_, js, _ := startSubscriber(t, t.Context(), handler)
+	pub.Store(fluxjetstream.NewPublisher(js, json.NewCodec[Event]().Encode))
+
+	if err := pub.Load().Publish(goflux.WithMessageID(t.Context(), "id-1"), "consume.run", Event{ID: "in"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if r := <-got; r.msgID != "id-1" || r.ctxID != "" {
+		t.Fatalf("expected msg.ID id-1 and no ctx ID, got %+v", r)
+	}
+
+	stream, err := js.Stream(t.Context(), "CONSUME")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+
+	for {
+		info, err := stream.Info(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if info.State.Msgs == 4 {
+			return
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("expected 4 stored messages, got %d", info.State.Msgs)
+		}
+
+		time.Sleep(50 * time.Millisecond)
+	}
+}
 
 func TestPullExpiry(t *testing.T) {
 	t.Parallel()

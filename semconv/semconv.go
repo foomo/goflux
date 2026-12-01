@@ -17,6 +17,10 @@ const (
 	ReplyBodySizeKey = attribute.Key("goflux.reply.body.size")
 	// ReplySubjectKey is the attribute key for the subject the reply was received on.
 	ReplySubjectKey = attribute.Key("goflux.reply.subject")
+	// MessageDuplicateKey is the attribute key set on a publish span when the
+	// broker reported the message as a duplicate of one it already stored
+	// (JetStream Nats-Msg-Id deduplication) and dropped it.
+	MessageDuplicateKey = attribute.Key("goflux.message.duplicate")
 )
 
 // AckAction returns an attribute with the acknowledgment action.
@@ -42,4 +46,10 @@ func ReplyBodySize(v int) attribute.KeyValue {
 // ReplySubject returns an attribute with the subject the reply was received on.
 func ReplySubject(v string) attribute.KeyValue {
 	return ReplySubjectKey.String(v)
+}
+
+// MessageDuplicate returns an attribute indicating whether the broker dropped
+// the published message as a duplicate.
+func MessageDuplicate(v bool) attribute.KeyValue {
+	return MessageDuplicateKey.Bool(v)
 }

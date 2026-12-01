@@ -65,14 +65,6 @@ func (t *Telemetry) RecordRequest(ctx context.Context, subject string, system me
 
 Opens a **client** span named `send <subject>` (or `send <template>` when a destination template is derived, `SpanKindClient`) for request-reply calls. Records duration and sent-message counter.
 
-### RegisterLag
-
-```go
-func (t *Telemetry) RegisterLag(subject string, lagFn func() int64) func()
-```
-
-Reports `lagFn` (the number of messages waiting in a subscriber buffer) on the `goflux.consumer.lag` gauge. The lag of all registrations with the same destination on one `Telemetry` is summed, so subjects that share a destination template report one total. Subscribers with separate `Telemetry` instances (the default) report separately and overwrite each other on a shared destination; pass one `Telemetry` to all of them to get the total. Call the returned function when the subscription ends. The channel transport registers it for the subscribed subject in `SubscribeWithReady`.
-
 ## Metrics
 
 All metrics follow OpenTelemetry messaging semantic conventions.
@@ -83,10 +75,9 @@ All metrics follow OpenTelemetry messaging semantic conventions.
 | `messaging.client.consumed.messages` | Counter | Messages consumed or fetched |
 | `messaging.client.operation.duration` | Histogram | Publish and request duration (s) |
 | `messaging.process.duration` | Histogram | Handler processing and fetch duration (s) |
-| `goflux.consumer.lag` | Observable Gauge | Messages waiting in subscriber buffer |
 | `goflux.processor.ack.outcome` | Counter | Ack / nak / nak_with_delay / term outcomes per subject |
 
-The `messaging.*` metrics carry `messaging.destination.name` (subject) and `error.type`. `goflux.processor.ack.outcome` carries `goflux.ack.action`, the destination and `goflux.ack.error` (bool). `goflux.consumer.lag` carries only the destination. With `WithDestinationTemplate`, every metric can carry `messaging.destination.template` instead of `messaging.destination.name`.
+The `messaging.*` metrics carry `messaging.destination.name` (subject) and `error.type`. `goflux.processor.ack.outcome` carries `goflux.ack.action`, the destination and `goflux.ack.error` (bool). With `WithDestinationTemplate`, every metric can carry `messaging.destination.template` instead of `messaging.destination.name`.
 
 ## Metric Cardinality {#metric-cardinality}
 
@@ -108,7 +99,7 @@ tel, err := goflux.NewTelemetry(
 
 - A non-empty result is recorded as `messaging.destination.template` in place of `messaging.destination.name`, never both.
 - An empty result keeps `messaging.destination.name` for that call.
-- Applies to metrics from `RecordPublish`, `RecordProcess`, `RecordFetch`, `RecordRequest`, `RecordAckOutcome` and `RegisterLag`. `goflux.consumer.lag` sums the lag of all subjects that map to the same template.
+- Applies to metrics from `RecordPublish`, `RecordProcess`, `RecordFetch`, `RecordRequest` and `RecordAckOutcome`.
 - `middleware.RetryAck` records ack outcomes through its own `Telemetry`; pass the transport's instance with `middleware.RetryAckWithTelemetry` so the same template applies.
 - Also applies to span names: the same template replaces the subject in `{operation} {subject}` when one is derived. Span attributes always keep `messaging.destination.name` (the concrete subject) and additionally set `messaging.destination.template` when a template is derived — never dropping the concrete name.
 - `fn` runs on every recorded operation and must be cheap and safe for concurrent use.
@@ -125,13 +116,14 @@ Spans follow OpenTelemetry messaging semantic conventions and are named `{operat
 | `messaging.operation.name` | all spans | `send` / `process` / `receive` |
 | `messaging.operation.type` | transport publish & process spans | `send` / `process` |
 | `messaging.message.body.size` | transport spans | Encoded payload size (bytes) |
-| `messaging.message.id` | when `WithMessageID` is set | Business-level message ID |
+| `messaging.message.id` | when `WithMessageID` is set | Message ID (`Nats-Msg-Id` on NATS) |
 | `messaging.batch.message_count` | fetch spans | Pull batch size |
 | `messaging.consumer.group.name` | NATS / JetStream consumer spans | Queue group (NATS) or durable/consumer name (JetStream) |
 | `goflux.reply.body.size` | request-reply legs | Reply payload size (bytes); a dedicated key so it does not overwrite the request's `messaging.message.body.size` |
 | `goflux.reply.subject` | NATS requester | Subject the reply was received on |
 | `goflux.ack.action` | process spans with `middleware.RetryAck` | `ack` / `nak` / `nak_with_delay` / `term` |
 | `goflux.ack.delivery_count` | process spans with `middleware.RetryAck`, failed messages | Transport-reported delivery count; omitted when the transport does not report one |
+| `goflux.message.duplicate` | JetStream publish spans | `true` when the stream dropped the message as a duplicate of a stored `Nats-Msg-Id` |
 
 ## Context Propagation
 
@@ -181,22 +173,23 @@ err := tel.RecordProcess(ctx, subject, system, handler)
 
 ## Message ID {#message-id}
 
-goflux supports an opt-in business-level message ID that identifies one message. It is sent with the message and attached to spans.
+goflux supports an opt-in message ID with the semantics of the NATS `Nats-Msg-Id` header: it identifies one message, so create it once per message and reuse it only for retries. It is sent with the message and attached to spans.
 
 ```go
 // Set before publishing
-ctx = goflux.WithMessageID(ctx, "order-42")
+ctx = goflux.WithMessageID(ctx, nuid.Next())
 pub.Publish(ctx, "orders.created", event)
 
 // Read in a handler
-id := msg.ID // "order-42"
+id := msg.ID
 ```
 
-- Sent via the `X-Message-ID` header (`goflux.MessageIDHeader`); the channel transport passes it with the message
+- Sent as `Nats-Msg-Id` on NATS and JetStream and as `X-Message-ID` (`goflux.MessageIDHeader`) on HTTP; the channel transport passes it with the message
+- JetStream drops a message whose ID it stored within the stream's `Duplicates` window; the publish returns nil and its span gets `goflux.message.duplicate`
 - Attached as `messaging.message.id` span attribute on publish and process spans
 - Purely opt-in: if not set, no header or attribute is added
 - Not inherited: subscribers expose the received ID as `msg.ID` and never put it into the handler context, so messages published from the handler carry no ID unless the handler sets one. To publish with the same ID, use [`middleware.ForwardMessageID`](/middleware/#forwardmessageid). Request-reply responders record the request ID on the process span only.
-- Correlation across messages comes from trace context, not from the message ID
+- Correlation across messages comes from trace context or a `Header`, not from the message ID
 
 ## Transport System Attributes
 

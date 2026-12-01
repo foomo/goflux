@@ -18,7 +18,7 @@ type Message[T any] struct {
 }
 ```
 
-`ID` is the message ID the publisher set with `goflux.WithMessageID`. Like `Header`, it describes the received message only: messages published from the handler do not inherit it. See [Message ID](/integrations/opentelemetry#message-id).
+`ID` is the message ID the publisher set with `goflux.WithMessageID` (the `Nats-Msg-Id` on NATS). Like `Header`, it describes the received message only: messages published from the handler do not inherit it. See [Message ID](/integrations/opentelemetry#message-id).
 
 Use the constructors to create messages:
 
@@ -208,7 +208,7 @@ resp, err := requester.Request(ctx, "orders.get", GetOrderReq{OrderID: "42"})
 
 ## Header
 
-`Header` carries message metadata -- trace context, message IDs, custom key-value pairs. Values are string slices like in `http.Header`, but keys are stored as given and not canonicalized. `Get` prefers an exact key match and falls back to a case-insensitive match, because HTTP changes key case on the wire (`X-Tenant-ID` arrives as `X-Tenant-Id`).
+`Header` carries message metadata -- trace context, message IDs, custom key-value pairs. Like `nats.Header`, keys are case-sensitive and stored as given; values are string slices.
 
 ```go
 type Header map[string][]string
@@ -329,11 +329,11 @@ Compose multiple middleware with `Chain`. The first middleware in the list is th
 ```go
 wrapped := goflux.Chain[OrderEvent](
     middleware.AutoAck[OrderEvent](),
-    middleware.InjectMessageID[OrderEvent](),
+    middleware.ForwardMessageID[OrderEvent](),
 )(handler)
 ```
 
-See [Middleware](/middleware/) for messaging-specific middleware (`AutoAck`, `RetryAck`, `InjectMessageID`, `InjectHeader`, `ForwardMessageID`). For stream-processing operators (concurrency, filtering, deduplication, throttling), use [goflow](https://github.com/foomo/goflow) via `bridge.ToStream`.
+See [Middleware](/middleware/) for messaging-specific middleware (`AutoAck`, `RetryAck`, `KeepAlive`, `InjectHeader`, `ForwardMessageID`). For stream-processing operators (concurrency, filtering, deduplication, throttling), use [goflow](https://github.com/foomo/goflow) via `bridge.ToStream`.
 
 ## Key Design Rules
 

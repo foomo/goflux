@@ -291,6 +291,121 @@ func TestSubscriber_stopAfterBlocks(t *testing.T) {
 	}
 }
 
+// TestSubscriber_connectionClosedDuringRestartBlocks asserts that Subscribe
+// keeps blocking until ctx is cancelled when the connection is closed while
+// it waits to restart after a rejected pull, so the restart's Consume fails.
+// The pull is rejected by giving the consumer priority groups the subscriber
+// does not send.
+func TestSubscriber_connectionClosedDuringRestartBlocks(t *testing.T) {
+	t.Parallel()
+
+	rejected := make(chan struct{}, 1)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	conn, js, done := startSubscriber(t, ctx, nopHandler,
+		fluxjetstream.WithConsumeOpts(jetstream.PullExpiry(2*time.Second)),
+		fluxjetstream.WithConsumeErrHandler(func(_ jetstream.ConsumeContext, err error) {
+			if errors.Is(err, jetstream.ErrBadRequest) {
+				select {
+				case rejected <- struct{}{}:
+				default:
+				}
+			}
+		}),
+	)
+
+	cons, err := js.Consumer(t.Context(), "CONSUME", "consume")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	waitPendingPull(t, cons)
+
+	if _, err := js.UpdateConsumer(t.Context(), "CONSUME", jetstream.ConsumerConfig{
+		Durable:        "consume",
+		AckPolicy:      jetstream.AckExplicitPolicy,
+		PriorityPolicy: jetstream.PriorityPolicyOverflow,
+		PriorityGroups: []string{"group"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	waitFor(t, rejected, 5*time.Second, "ErrBadRequest in the custom error handler")
+	conn.Close()
+
+	expectBlocking(t, done, 3*time.Second)
+	cancel()
+
+	if err := expectResult(t, done, 5*time.Second); err != nil {
+		t.Fatalf("expected nil, got %v", err)
+	}
+}
+
+// TestSubscriber_orderedConsumerDeletedThenClosedBlocks asserts that an
+// ordered consumer, which reports ErrConsumerDeleted but recreates itself, does
+// not make Subscribe return when the connection is closed later on.
+func TestSubscriber_orderedConsumerDeletedThenClosedBlocks(t *testing.T) {
+	t.Parallel()
+
+	srv := startServerOnPort(t, -1)
+	conn, _, _ := connectWithReconnect(t, srv.ClientURL())
+
+	js, err := fluxjetstream.NewStream(t.Context(), conn, jetstream.StreamConfig{Name: "ORDERED", Subjects: []string{"ordered.>"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cons, err := js.OrderedConsumer(t.Context(), "ORDERED", jetstream.OrderedConsumerConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deleted := make(chan struct{}, 1)
+	sub := fluxjetstream.NewSubscriber(cons, json.NewCodec[Event]().Decode,
+		fluxjetstream.WithConsumeOpts(jetstream.PullExpiry(time.Second)),
+		fluxjetstream.WithConsumeErrHandler(func(_ jetstream.ConsumeContext, err error) {
+			if errors.Is(err, jetstream.ErrConsumerDeleted) {
+				select {
+				case deleted <- struct{}{}:
+				default:
+				}
+			}
+		}),
+	)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+
+	gofuncy.StartWithReady(ctx, func(ctx context.Context, ready gofuncy.ReadyFunc) error {
+		err := sub.SubscribeWithReady(ctx, "ordered.run", nopHandler, ready)
+		done <- err
+
+		return err
+	}, gofuncy.WithName("test.subscriber"))
+
+	inner, err := js.Consumer(t.Context(), "ORDERED", cons.CachedInfo().Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	waitPendingPull(t, inner)
+
+	if err := js.DeleteConsumer(t.Context(), "ORDERED", inner.CachedInfo().Name); err != nil {
+		t.Fatal(err)
+	}
+
+	waitFor(t, deleted, 5*time.Second, "ErrConsumerDeleted in the custom error handler")
+	expectBlocking(t, done, 500*time.Millisecond)
+	conn.Close()
+
+	expectBlocking(t, done, 500*time.Millisecond)
+	cancel()
+
+	if err := expectResult(t, done, 5*time.Second); err != nil {
+		t.Fatalf("expected nil, got %v", err)
+	}
+}
+
 // TestSubscriber_heartbeatConflictsWithDefaultExpiry asserts that a caller
 // heartbeat that is invalid for DefaultPullExpiry, but valid for nats.go's
 // default expiry, does not fail Subscribe.

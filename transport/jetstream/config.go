@@ -31,6 +31,10 @@ func WorkQueueStreamConfig(topic string) jetstream.StreamConfig {
 // ack policy. If group is non-empty it is included in the generated name, so
 // distinct groups on the same topic get distinct consumers.
 //
+// It is meant for local development, tests and single-instance tools. In
+// production, provision streams and consumers externally (for example with
+// NACK on Kubernetes) and look the consumer up with jetstream.JetStream.Consumer.
+//
 // The consumer is ephemeral: the server deletes it after its inactive
 // threshold, and [Subscriber.Subscribe] returns [goflux.ErrSubscribe] when
 // that happens while a pull is pending. A deletion without a pending pull,

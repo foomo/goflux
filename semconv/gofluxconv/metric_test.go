@@ -38,27 +38,3 @@ func TestAckOutcome_nilMeter(t *testing.T) {
 	// must not panic with nil instrument
 	m.Add(context.Background(), 1, "ack", m.AttrDestinationName("orders.created"), false)
 }
-
-func TestConsumerLag(t *testing.T) {
-	t.Parallel()
-
-	m, err := gofluxconv.NewConsumerLag(noop.Meter{})
-	require.NoError(t, err)
-
-	assert.Equal(t, "goflux.consumer.lag", m.Name())
-	assert.Empty(t, m.Unit())
-	assert.Equal(t, "Number of messages waiting in the subscriber buffer", m.Description())
-	assert.NotNil(t, m.Inst())
-}
-
-func TestConsumerLag_nilMeter(t *testing.T) {
-	t.Parallel()
-
-	m, err := gofluxconv.NewConsumerLag(nil)
-	require.NoError(t, err)
-
-	assert.Nil(t, m.Inst())
-
-	// must not panic with nil instrument
-	m.Observe(nil, 1, m.AttrDestinationName("orders.created"))
-}

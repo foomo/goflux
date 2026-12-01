@@ -3,7 +3,6 @@ package goflux
 import (
 	"context"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/foomo/goflux/semconv/gofluxconv"
@@ -20,12 +19,6 @@ import (
 )
 
 const instrName = "github.com/foomo/goflux"
-
-// lagSource is one subscription's lag, reported under destination.
-type lagSource struct {
-	destination attribute.KeyValue
-	fn          func() int64
-}
 
 // ---------------------------------------------------------------------------
 // Telemetry — constructible, per-instance OTel instrumentation
@@ -45,19 +38,7 @@ type Telemetry struct {
 	processDuration  semconvmsg.ProcessDuration         // goflux.process.duration
 
 	// goflux-specific metrics
-	ackOutcome  gofluxconv.AckOutcome  // goflux.processor.ack.outcome
-	consumerLag gofluxconv.ConsumerLag // goflux.consumer.lag
-
-	// lags holds the registered lag sources, summed per destination attribute
-	// on each collection.
-	lagMu sync.Mutex
-	lags  map[*lagSource]struct{}
-
-	// lagReg is the observeLag callback registration, held only while lag
-	// sources exist. regMu guards it and is never taken by observeLag, so
-	// registering never waits on a running collection that waits on lagMu.
-	regMu  sync.Mutex
-	lagReg metric.Registration
+	ackOutcome gofluxconv.AckOutcome // goflux.processor.ack.outcome
 
 	// destinationTemplate maps a subject to its metric template; nil records
 	// the concrete subject.
@@ -201,11 +182,6 @@ func NewTelemetry(opts ...TelemetryOption) (*Telemetry, error) {
 	t.ackOutcome, err = gofluxconv.NewAckOutcome(m)
 	if err != nil {
 		return nil, fmt.Errorf("messaging telemetry: ack outcome: %w", err)
-	}
-
-	t.consumerLag, err = gofluxconv.NewConsumerLag(m)
-	if err != nil {
-		return nil, fmt.Errorf("messaging telemetry: consumer lag: %w", err)
 	}
 
 	return t, nil
@@ -412,59 +388,6 @@ func (t *Telemetry) RecordRequest(ctx context.Context, subject string, system se
 	return err
 }
 
-// RegisterLag reports lagFn on the goflux.consumer.lag gauge for subject,
-// mapped through [WithDestinationTemplate] when configured. The lag of all
-// registrations with the same destination on this Telemetry is summed;
-// subscribers with separate Telemetry instances report separately, so share
-// one Telemetry to sum across them. Call the returned function when the
-// subscription ends, so the gauge stops reporting it.
-func (t *Telemetry) RegisterLag(subject string, lagFn func() int64) func() {
-	src := &lagSource{
-		destination: t.destinationAttr(subject, t.consumerLag.AttrDestinationName, t.consumerLag.AttrDestinationTemplate),
-		fn:          lagFn,
-	}
-
-	t.regMu.Lock()
-	defer t.regMu.Unlock()
-
-	t.lagMu.Lock()
-	if t.lags == nil {
-		t.lags = make(map[*lagSource]struct{})
-	}
-
-	t.lags[src] = struct{}{}
-	t.lagMu.Unlock()
-
-	// Register the callback only while sources exist, so a Telemetry that
-	// never reports lag leaves nothing behind on the meter.
-	if t.lagReg == nil && t.consumerLag.Inst() != nil {
-		reg, err := t.mp.Meter(instrName).RegisterCallback(t.observeLag, t.consumerLag.Inst())
-		if err != nil {
-			otel.Handle(fmt.Errorf("messaging telemetry: consumer lag callback: %w", err))
-		} else {
-			t.lagReg = reg
-		}
-	}
-
-	return func() {
-		t.regMu.Lock()
-		defer t.regMu.Unlock()
-
-		t.lagMu.Lock()
-		delete(t.lags, src)
-		empty := len(t.lags) == 0
-		t.lagMu.Unlock()
-
-		if empty && t.lagReg != nil {
-			if err := t.lagReg.Unregister(); err != nil {
-				otel.Handle(fmt.Errorf("messaging telemetry: consumer lag callback: %w", err))
-			}
-
-			t.lagReg = nil
-		}
-	}
-}
-
 // RecordAckOutcome records an acknowledgment outcome (ack, nak, nak_with_delay,
 // term) with an optional error label when the ack operation itself fails.
 // The subject is mapped through [WithDestinationTemplate] when configured.
@@ -507,24 +430,6 @@ func (t *Telemetry) ExtractSpanContext(ctx context.Context, carrier propagation.
 
 func secondsSince(start time.Time) float64 {
 	return time.Since(start).Seconds()
-}
-
-// observeLag is the goflux.consumer.lag callback: it sums the registered lag
-// sources per destination.
-func (t *Telemetry) observeLag(_ context.Context, obs metric.Observer) error {
-	t.lagMu.Lock()
-	defer t.lagMu.Unlock()
-
-	sums := make(map[attribute.KeyValue]int64, len(t.lags))
-	for src := range t.lags {
-		sums[src.destination] += src.fn()
-	}
-
-	for destination, lag := range sums {
-		t.consumerLag.Observe(obs, lag, destination)
-	}
-
-	return nil
 }
 
 // destinationAttr returns the template attribute if one is derived for

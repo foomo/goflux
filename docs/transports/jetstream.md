@@ -77,7 +77,7 @@ func NewStream(ctx context.Context, nc *nats.Conn, cfg jetstream.StreamConfig, o
 - **Caller owns connections** -- the caller is responsible for the `jetstream.JetStream` handle and the `jetstream.Consumer`. `Close()` on all types is a no-op.
 - **Stream and consumer configuration** -- retention policy, delivery policy, replay policy, and other JetStream settings are configured via `jetstream.StreamConfig` and `jetstream.ConsumerConfig` directly. goflux does not abstract these.
 - **OTel context propagation** -- uses span links (not parent-child) because async messaging is temporally decoupled. The producer's span context is extracted and attached as a link on the consumer span.
-- **Message ID and deduplication** -- if `goflux.WithMessageID` is set on the publish context, the ID is sent via the `X-Message-ID` header and also as `Nats-Msg-Id`. The stream drops a message whose ID it already saw within `StreamConfig.Duplicates` (default 2 minutes). The subscriber exposes the received ID as `msg.ID` and does not put it into the handler context, so messages published from the handler are not deduplicated against the received one. If you forward the ID with `middleware.ForwardMessageID`, a publish into the same stream, or several publishes with that ID (for example a `pipe.NewFlatMap` stage), is dropped as a duplicate.
+- **Message ID and deduplication** -- if `goflux.WithMessageID` is set on the publish context, the ID is sent as `Nats-Msg-Id`. The stream drops a message whose ID it stored within `StreamConfig.Duplicates` (default 2 minutes); `Publish` returns nil and marks the span with `goflux.message.duplicate`. Create one ID per message and reuse it only for retries. The subscriber exposes the received ID as `msg.ID` and does not put it into the handler context, so messages published from the handler are not deduplicated against the received one. `middleware.ForwardMessageID` forwards it on purpose; `pipe.NewFlatMap` then derives `<id>-<index>` per item.
 
 ## Consumer loss and recovery
 
@@ -91,6 +91,28 @@ The consumer can disappear while `Subscribe` is running: it is deleted, or a NAT
 - **Other stops keep blocking.** If the `*nats.Conn` is closed, or consumption is stopped through `jetstream.StopAfter` or a custom error handler, `Subscribe` keeps blocking until the context is cancelled, like every goflux subscriber. The caller owns the connection: set `nats.ClosedHandler` to detect a connection that gave up reconnecting (with nats.go defaults, after 60 attempts 2s apart).
 
 Something must recreate the stream and consumer after state loss. With [NACK](https://github.com/nats-io/nack), run the controller with `--control-loop`: it re-applies Stream and Consumer resources every `--sync-interval` (default 1m). The default (legacy) mode only acts on resource changes and does not recreate resources lost on the server.
+
+## Provisioning streams and consumers
+
+In production, provision streams and consumers outside the application, for example with [NACK](https://github.com/nats-io/nack) on Kubernetes or with the `nats` CLI, and look them up in the application:
+
+```go
+js, err := jetstream.New(nc)
+if err != nil {
+	return err
+}
+
+cons, err := js.Consumer(ctx, "ORDERS", "orders_worker") // provisioned externally
+if err != nil {
+	return err // not provisioned yet: fail at startup, or retry here
+}
+
+sub := gofluxjs.NewSubscriber(cons, codec.Decode)
+```
+
+Externally provisioned consumers are durable, so every stop `Subscribe` can see is handled in place: a deleted consumer is picked up again once it is recreated, a rejected pull is retried, a closed connection blocks until the context is cancelled. `Subscribe` never returns on its own, which matters when a returning subscription ends the process: all replicas would stop at once. Only an ephemeral consumer that is deleted makes `Subscribe` return, because nothing but a restart of the process can recreate it.
+
+`NewStream` and `ConsumerConfig` create resources from the application. Use them for local development, tests and single-instance tools. Their ephemeral consumer is deleted by the server after 5s without a subscriber (for example during a connection outage), and that deletion is not reported, so `Subscribe` retries without a consumer until the process restarts.
 
 ## Subscriber with Auto-Ack
 

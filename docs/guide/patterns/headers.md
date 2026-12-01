@@ -109,16 +109,15 @@ goflux headers are prefixed with `X-Goflux-` when sent as HTTP headers. The subs
 ```go
 // Publisher sends: X-Goflux-X-Tenant-ID: acme (canonicalized to X-Goflux-X-Tenant-Id)
 // Subscriber receives: msg.Header = {"X-Tenant-Id": ["acme"]}
-// msg.Header.Get("X-Tenant-ID") still returns "acme" (case-insensitive fallback)
 ```
 
-HTTP changes the case of header keys, so read headers with `Get` instead of indexing the map.
+Header keys are case-sensitive, as in NATS. HTTP canonicalizes keys on the wire, so a key sent over HTTP arrives in canonical form. Use canonical keys such as `X-Tenant-Id` for headers that cross an HTTP transport.
 
 This prefixing avoids collisions with standard HTTP headers and transport-level headers (Content-Type, trace context, etc.).
 
 ## Automatic Propagation
 
-Trace context (W3C Trace Context) and message ID (`X-Message-ID`) are sent automatically by all transports (the in-process channel transport passes them with the message instead of as headers). They do not flow through the `Header` field -- they use dedicated mechanisms:
+Trace context (W3C Trace Context) and message ID (`Nats-Msg-Id` on NATS and JetStream, `X-Message-ID` on HTTP) are sent automatically by all transports (the in-process channel transport passes them with the message instead of as headers). They do not flow through the `Header` field -- they use dedicated mechanisms:
 
 ```go
 // Message ID — set via context, not Header.

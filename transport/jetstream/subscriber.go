@@ -126,7 +126,10 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 	var (
 		// stopErr is the terminal server error that made nats.go stop
 		// consuming. nats.go reports it to the error handler before closing
-		// the consume context, so it is set by the time Closed fires.
+		// the consume context, so it is set by the time Closed fires. A
+		// later delivery or non-terminal error clears it again: an ordered
+		// consumer reports ErrConsumerDeleted but recreates itself, so a
+		// stored error must not decide a later, unrelated stop.
 		stopErr atomic.Pointer[error]
 		// logged holds the texts of consume errors logged since the last
 		// delivery, so repeats are logged at debug level. A missing consumer
@@ -140,6 +143,8 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 	errHandler := jetstream.ConsumeErrHandler(func(consumeCtx jetstream.ConsumeContext, err error) {
 		if errors.Is(err, jetstream.ErrConsumerDeleted) || errors.Is(err, jetstream.ErrBadRequest) {
 			stopErr.Store(&err)
+		} else {
+			stopErr.Store(nil)
 		}
 
 		level := slog.LevelWarn
@@ -171,6 +176,8 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 	})
 
 	msgHandler := func(msg jetstream.Msg) {
+		stopErr.Store(nil)
+
 		if hasLogged.Load() {
 			logMu.Lock()
 			clear(logged)
@@ -199,7 +206,7 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 			Subject: msg.Subject(),
 			Payload: v,
 			Header:  extractGofluxHeaders(msg.Headers()),
-			ID:      msg.Headers().Get(goflux.MessageIDHeader),
+			ID:      msg.Headers().Get(jetstream.MsgIDHeader),
 		}.WithAcker(&jsAcker{msg: msg})
 
 		if err := s.tel.RecordProcess(ctx, subject, system, func(ctx context.Context) error {
@@ -320,9 +327,19 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 			return nil
 		}
 
-		// Only the restart cases reach this point.
+		// Only the restart cases reach this point. The options already
+		// worked once, so a failure here means the *nats.Conn was closed in
+		// the meantime. Keep blocking like for any other closed connection.
 		if cc, err = consume(); err != nil {
-			return err
+			slog.WarnContext(ctx, "jetstream subscriber: restart failed, waiting for ctx",
+				slog.String("subject", subject),
+				slog.String("consumer", consumerGroup),
+				slog.Any("error", err),
+			)
+
+			<-ctx.Done()
+
+			return nil
 		}
 	}
 }

@@ -39,7 +39,7 @@ goflux is organized into five layers. Each layer depends only on the one above i
 | jetstream (NATS JetStream), http (HTTP POST)               |
 +------------------------------------------------------------+
 | Middleware                                                  |
-| AutoAck, RetryAck, InjectMessageID, InjectHeader           |
+| AutoAck, RetryAck, InjectHeader, ForwardMessageID          |
 +------------------------------------------------------------+
 | Pipeline Operators                                         |
 | pipe.New/NewMap/NewFlatMap, ToChan, bridge.To/FromStream  |

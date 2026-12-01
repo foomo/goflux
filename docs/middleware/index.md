@@ -48,7 +48,7 @@ Calls `msg.InProgress()` every `interval` while the handler runs, so long-runnin
 
 ::: code-group
 
-<div class="vp-block active" data-title="Diagram"><img src="../diagrams/middleware-chain.svg" alt="Chain(AutoAck, InjectMessageID)(handler): m1 passes AutoAck, then InjectMessageID, then the handler; nil returns through both and AutoAck acks"></div>
+<div class="vp-block active" data-title="Diagram"><img src="../diagrams/middleware-chain.svg" alt="Chain(AutoAck, ForwardMessageID)(handler): m1 passes AutoAck, then ForwardMessageID, then the handler; nil returns through both and AutoAck acks"></div>
 
 ```go [Code]
 handler := goflux.Chain[Event](
@@ -60,19 +60,6 @@ handler := goflux.Chain[Event](
 :::
 
 `NewBackoffRetryPolicy` grows the nak delay with `msg.Delivery().NumDelivered`; see [Pull Consumer](/guide/patterns/pull-consumer).
-
-### InjectMessageID
-
-```go
-func InjectMessageID[T any]() Middleware[T]
-```
-
-Reads `msg.Header.Get("X-Message-ID")` and injects it into the context via `WithMessageID`, so messages published from the handler carry it. Transports expose the publisher's message ID as `msg.ID`, not in `msg.Header`. Use this middleware only when a publisher sets `X-Message-ID` as a goflux header via `WithHeader`; to forward `msg.ID`, use `ForwardMessageID`.
-
-```go
-withID := middleware.InjectMessageID[Event]()(handler)
-// handler can now use goflux.MessageID(ctx)
-```
 
 ### InjectHeader
 
@@ -96,7 +83,7 @@ func ForwardMessageID[T any]() Middleware[T]
 Puts the received `msg.ID` into the context via `WithMessageID`, so messages published from the handler carry the same ID. Transports never forward the ID on their own. Use this with pipe's `WithMiddleware` to forward message IDs across pipe stages.
 
 ::: warning JetStream deduplication
-On JetStream the message ID is also the `Nats-Msg-Id`. A forwarded message that lands in the same stream as the received one, or several messages published with the same forwarded ID (for example by `pipe.NewFlatMap`), are dropped as duplicates within the stream's `Duplicates` window.
+The message ID is the `Nats-Msg-Id`. A forwarded message that lands in the same JetStream stream as the received one is dropped as a duplicate within the stream's `Duplicates` window. `pipe.NewFlatMap` derives `<id>-<index>` per item, so its items are stored.
 :::
 
 ```go
@@ -114,13 +101,13 @@ Use `Chain` to stack multiple middleware into a single wrapper:
 ```go
 handler := goflux.Chain[Event](
     middleware.AutoAck[Event](),
-    middleware.InjectMessageID[Event](),
+    middleware.ForwardMessageID[Event](),
 )(func(ctx context.Context, msg goflux.Message[Event]) error {
     return processEvent(ctx, msg.Payload)
 })
 ```
 
-Execution order: `AutoAck` runs first (outermost), then `InjectMessageID`, then the inner handler. Errors propagate back through each layer in reverse order.
+Execution order: `AutoAck` runs first (outermost), then `ForwardMessageID`, then the inner handler. Errors propagate back through each layer in reverse order.
 
 ## Writing Custom Middleware
 

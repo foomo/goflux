@@ -49,7 +49,7 @@ func (p *Publisher[T]) Publish(ctx context.Context, subject string, v T) error {
 		p.tel.InjectContext(ctx, natsHeaderCarrier{Headers: msg.Header})
 
 		if id := goflux.MessageID(ctx); id != "" {
-			msg.Header.Set(goflux.MessageIDHeader, id)
+			msg.Header.Set(nats.MsgIdHdr, id)
 		}
 
 		if h := goflux.HeaderFromContext(ctx); h != nil {
