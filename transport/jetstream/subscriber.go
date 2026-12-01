@@ -124,12 +124,14 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 	}
 
 	var (
-		// stopErr is the terminal server error that made nats.go stop
-		// consuming. nats.go reports it to the error handler before closing
-		// the consume context, so it is set by the time Closed fires. A
-		// later delivery or non-terminal error clears it again: an ordered
+		// stopErr is the error that made nats.go stop consuming: a consumer
+		// deletion, a rejected pull request or a closed connection. nats.go
+		// reports it to the error handler before closing the consume
+		// context, so it is set by the time Closed fires. Other errors
+		// (no heartbeat, no responders) leave it alone, so one that races
+		// the stop cannot hide its reason. A delivery clears it: an ordered
 		// consumer reports ErrConsumerDeleted but recreates itself, so a
-		// stored error must not decide a later, unrelated stop.
+		// stale reason must not decide a later, unrelated stop.
 		stopErr atomic.Pointer[error]
 		// logged holds the texts of consume errors logged since the last
 		// delivery, so repeats are logged at debug level. A missing consumer
@@ -141,10 +143,8 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 	)
 
 	errHandler := jetstream.ConsumeErrHandler(func(consumeCtx jetstream.ConsumeContext, err error) {
-		if errors.Is(err, jetstream.ErrConsumerDeleted) || errors.Is(err, jetstream.ErrBadRequest) {
+		if errors.Is(err, jetstream.ErrConsumerDeleted) || errors.Is(err, jetstream.ErrBadRequest) || errors.Is(err, jetstream.ErrConnectionClosed) {
 			stopErr.Store(&err)
-		} else {
-			stopErr.Store(nil)
 		}
 
 		level := slog.LevelWarn
@@ -298,11 +298,11 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 				slog.String("consumer", consumerGroup),
 			)
 
-		case cause != nil:
-			// The server rejected a pull request (jetstream.ErrBadRequest).
-			// Every replica sends the same requests, so returning would stop
-			// all of them at once. Retry after a pull expiry instead, so
-			// consumption resumes once the server or consumer config is fixed.
+		case cause != nil && errors.Is(*cause, jetstream.ErrBadRequest):
+			// The server rejected a pull request. Every replica sends the
+			// same requests, so returning would stop all of them at once.
+			// Retry after a pull expiry instead, so consumption resumes once
+			// the server or consumer config is fixed.
 			delay := pullExpiry(opts)
 			slog.ErrorContext(ctx, "jetstream subscriber: pull request rejected, restarting consume",
 				slog.String("subject", subject),
@@ -318,10 +318,11 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 			}
 
 		default:
-			// The connection was closed (the caller owns it and can observe
-			// that via nats.ClosedHandler), or the caller stopped consumption
-			// through jetstream.StopAfter or a custom error handler. Keep the
-			// contract of blocking until ctx is cancelled.
+			// The connection was closed (jetstream.ErrConnectionClosed; the
+			// caller owns it and can observe that via nats.ClosedHandler), or
+			// the caller stopped consumption through jetstream.StopAfter or a
+			// custom error handler. Keep the contract of blocking until ctx
+			// is cancelled.
 			<-ctx.Done()
 
 			return nil

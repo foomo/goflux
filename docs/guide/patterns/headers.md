@@ -117,7 +117,7 @@ This prefixing avoids collisions with standard HTTP headers and transport-level 
 
 ## Automatic Propagation
 
-Trace context (W3C Trace Context) and message ID (`Nats-Msg-Id` on NATS and JetStream, `X-Message-ID` on HTTP) are sent automatically by the NATS, JetStream and HTTP transports. They do not flow through the `Header` field -- they use dedicated context keys and transport-specific mechanisms:
+Trace context (W3C Trace Context) and message ID (`Nats-Msg-Id` on NATS and JetStream, `X-Message-ID` on HTTP) are sent automatically by all transports (the in-process channel transport passes them with the message instead of as headers). They do not flow through the `Header` field -- they use dedicated mechanisms:
 
 ```go
 // Message ID — set via context, not Header.

@@ -316,9 +316,6 @@ func (t *Telemetry) RecordFetch(ctx context.Context, subject string, system semc
 		msgsemconv.MessagingOperationName(opName),
 		attribute.Int("messaging.batch.message_count", count),
 	}, t.destinationSpanAttrs(subject)...)
-	if id := MessageID(ctx); id != "" {
-		attrs = append(attrs, msgsemconv.MessagingMessageID(id))
-	}
 
 	ctx, span := t.tracer.Start(ctx, t.spanName(opName, subject),
 		trace.WithSpanKind(trace.SpanKindConsumer),

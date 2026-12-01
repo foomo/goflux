@@ -130,7 +130,7 @@ reads OTel globals unless overridden by `WithTracerProvider` / `WithMeterProvide
 ### Context Propagation
 
 - NATS, JetStream and HTTP transports automatically propagate OTel trace context via transport headers (W3C Trace
-  Context)
+  Context); the channel transport passes the span context and message ID with the message
 - `Telemetry.InjectContext(ctx, carrier)` / `Telemetry.ExtractContext(ctx, carrier)` — use the Telemetry's propagator
   (the global one unless `WithPropagator` is set)
 - `WithMessageID(ctx, id)` / `MessageID(ctx)` — opt-in message ID for outgoing publishes with NATS `Nats-Msg-Id`

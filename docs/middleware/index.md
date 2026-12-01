@@ -80,7 +80,7 @@ withHeader := middleware.InjectHeader[Event]()(handler)
 func ForwardMessageID[T any]() Middleware[T]
 ```
 
-Puts the received `msg.ID` into the context via `WithMessageID`, so messages published from the handler carry the same ID. Transports never forward the ID on their own. Use this with pipe's `WithMiddleware` to forward message IDs across pipe stages.
+Puts the received `msg.ID` into the context via `WithMessageID`, so messages published from the handler carry the same ID. Transports never forward the ID on their own. Use this with pipe's `WithMiddleware` (or `WithMapMiddleware` for `NewMap` and `NewFlatMap`) to forward message IDs across pipe stages, and only into a different JetStream stream.
 
 ::: warning JetStream deduplication
 The message ID is the `Nats-Msg-Id`. A forwarded message that lands in the same JetStream stream as the received one is dropped as a duplicate within the stream's `Duplicates` window. `pipe.NewFlatMap` derives `<id>-<index>` per item, so its items are stored.

@@ -135,9 +135,6 @@ handler := pipe.NewMap[RawEvent, CleanEvent](
             slog.Any("error", err),
         )
     }),
-    pipe.WithMapMiddleware[RawEvent, CleanEvent](
-        middleware.ForwardMessageID[RawEvent](),
-    ),
 )
 
 err := sub.Subscribe(ctx, "events.raw", handler)

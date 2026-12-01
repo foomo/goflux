@@ -25,6 +25,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -57,7 +59,7 @@ func main() {
 	out := flag.String("out", "docs/diagrams", "output directory")
 	flag.Parse()
 
-	for _, d := range diagrams() {
+	for _, d := range append(append(diagrams(), queryCharts()...), traceQueries()...) {
 		name := filepath.Join(*out, d.name+".svg")
 		if err := os.WriteFile(name, []byte(d.render(*at)), 0o600); err != nil {
 			log.Fatal(err)
@@ -93,6 +95,9 @@ func diagrams() []*diagram {
 		streamTee(),
 		streamRoundRobin(),
 		streamFanIn(),
+		metricsFlow(),
+		traceLink(),
+		traceParent(),
 	}
 }
 
@@ -989,6 +994,627 @@ func httpIngest() *diagram {
 	}
 
 	return d
+}
+
+func metricsFlow() *diagram {
+	const y, boxW = 55.0, 140.0
+
+	d := newDiagram("metrics-flow",
+		"The publisher records messaging.client.sent.messages and messaging.client.operation.duration around each publish; the subscriber records messaging.client.consumed.messages and messaging.process.duration around each handler call; RetryAck records goflux.processor.ack.outcome", 960, 200)
+	xs := []float64{90, 310, 530, 810}
+	labels := []string{"Publisher\nsend span", "Transport\norders.created", "Handler\nprocess span", "RetryAck\nack · nak · term"}
+	for i, x := range xs {
+		if i > 0 {
+			d.wire(xs[i-1]+boxW/2, y, x-boxW/2, y)
+		}
+		d.box(x, y, boxW, 50, labels[i])
+	}
+
+	groups := []struct {
+		x       float64
+		title   string
+		metrics []string
+	}{
+		{xs[0] - boxW/2, "per publish", []string{"messaging.client.sent.messages", "messaging.client.operation.duration"}},
+		{xs[2] - boxW/2, "per handler call", []string{"messaging.client.consumed.messages", "messaging.process.duration"}},
+		{xs[3] - boxW/2, "per ack", []string{"goflux.processor.ack.outcome"}},
+	}
+	for _, g := range groups {
+		d.wire(g.x+boxW/2, y+25, g.x+boxW/2, y+50)
+		d.text(g.x, y+70, "s", g.title)
+		for i, m := range g.metrics {
+			fmt.Fprintf(&d.back, `<text class="sub s" x="%.1f" y="%.1f">%s</text>`, g.x, y+95+float64(i)*22, m)
+		}
+	}
+
+	return d
+}
+
+// waterfall lays out trace spans like a trace viewer: span names on the
+// left, bars on a shared time axis on the right.
+type waterfall struct {
+	d *diagram
+}
+
+const (
+	wfAxisX = 310.0
+	wfAxisW = 420.0
+	wfBarH  = 18.0
+)
+
+func (w waterfall) x(t float64) float64 { return wfAxisX + t*wfAxisW }
+
+// trace draws a trace header.
+func (w waterfall) trace(y float64, label string) {
+	w.d.text(20, y, "s", label)
+}
+
+// span draws one span row and returns the x of the bar start and end.
+func (w waterfall) span(y float64, depth int, name, kind, class string, from, to float64) (float64, float64) {
+	x0, x1 := w.x(from), w.x(to)
+	fmt.Fprintf(&w.d.back, `<text class="sub s" x="%.1f" y="%.1f">%s</text>`, 20+float64(depth)*18, y, html.EscapeString(name))
+	fmt.Fprintf(&w.d.back, `<rect class="%s" x="%.1f" y="%.1f" width="%.1f" height="%.0f" rx="4"/>`, class, x0, y-wfBarH/2, x1-x0, wfBarH)
+	w.d.text(x1+8, y, "s", kind)
+
+	return x0, x1
+}
+
+// axis draws the time axis below the last row.
+func (w waterfall) axis(y float64) {
+	w.d.wire(wfAxisX, y, wfAxisX+wfAxisW, y)
+	w.d.text(wfAxisX+wfAxisW, y+16, "e", "time")
+}
+
+func traceLink() *diagram {
+	d := newDiagram("trace-link",
+		"Two traces: in the checkout trace, POST /checkout contains the producer span send orders.created; in the fulfilment trace, the root consumer span process orders.created contains send shipments.requested and links back to the producer span", 800, 240)
+	w := waterfall{d}
+
+	w.trace(22, "checkout · trace 4bf92f…")
+	w.span(50, 0, "POST /checkout", "server", "box", 0, 0.45)
+	p0, p1 := w.span(80, 1, "send orders.created", "producer", "in", 0.1, 0.2)
+	w.trace(122, "fulfilment · trace 9a1c3e…")
+	c0, _ := w.span(150, 0, "process orders.created", "consumer", "out", 0.32, 0.9)
+	w.span(180, 1, "send shipments.requested", "producer", "in", 0.55, 0.66)
+	w.axis(210)
+
+	lx := (p0 + p1) / 2
+	d.wire(lx, 80+wfBarH/2, lx, 118, c0+10, 118, c0+10, 150-wfBarH/2)
+	d.text(c0+18, 112, "s", "span link")
+
+	return d
+}
+
+func traceParent() *diagram {
+	d := newDiagram("trace-parent",
+		"One trace: POST /checkout contains the producer span send orders.created, which contains the consumer span process orders.created because the HTTP publisher waits for the handler", 800, 170)
+	w := waterfall{d}
+
+	w.trace(22, "checkout · trace 4bf92f…")
+	w.span(50, 0, "POST /checkout", "server", "box", 0, 0.85)
+	w.span(80, 1, "send orders.created", "producer", "in", 0.1, 0.75)
+	w.span(110, 2, "process orders.created", "consumer", "out", 0.2, 0.65)
+	w.axis(140)
+
+	return d
+}
+
+// Chart colors are darker than the token colors so lines and bars stay
+// distinct on the dark surface (validated with the dataviz palette checks).
+const (
+	chartBlue   = "#4c7bf0"
+	chartGreen  = "#40a02b"
+	chartPurple = "#9a5af0"
+	chartYellow = "#c47f17"
+	chartRed    = "#e0304e"
+	chartGrid   = "#414559"
+	chartZero   = "#737994"
+	chartPanel  = "#292c3c"
+)
+
+type series struct {
+	name, color string
+	values      []float64
+}
+
+// chart describes the frame of a chart panel.
+type chart struct {
+	title    string
+	min, max float64
+	ticks    []float64
+	unit     string
+	n        int      // number of points or bars
+	legend   []series // drawn below the title when it has 2 or more entries
+	labelW   float64  // room right of the plot for direct labels
+}
+
+// panel is a drawn chart frame. Its plot area spans x0..x1 and y0 (top) ..
+// y1 (bottom).
+type panel struct {
+	d              *diagram
+	c              chart
+	x0, x1, y0, y1 float64
+}
+
+func (d *diagram) panel(x, y, w, h float64, c chart) panel {
+	p := panel{d: d, c: c, x0: x + 70, x1: x + w - c.labelW, y0: y + 56, y1: y + h - 34}
+	fmt.Fprintf(&d.back, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="10" fill="%s"/>`, x, y, w, h, chartPanel)
+	fmt.Fprintf(&d.back, `<text class="op s" x="%.1f" y="%.1f">%s</text>`, x+16, y+22, html.EscapeString(c.title))
+
+	if len(c.legend) > 1 {
+		lx := x + 16
+		for _, s := range c.legend {
+			fmt.Fprintf(&d.back, `<rect x="%.1f" y="%.1f" width="14" height="4" rx="2" fill="%s"/>`, lx, y+38, s.color)
+			d.text(lx+20, y+40, "s", s.name)
+			lx += 20 + 7.5*float64(len(s.name)) + 22
+		}
+	}
+
+	for _, t := range c.ticks {
+		ty := p.y(t)
+		stroke := chartGrid
+		if t == 0 && c.min < 0 {
+			stroke = chartZero
+		}
+		fmt.Fprintf(&d.back, `<path d="M%.1f %.1fH%.1f" stroke="%s" stroke-width="1"/>`, p.x0, ty, p.x1, stroke)
+		fmt.Fprintf(&d.back, `<text class="sub e" x="%.1f" y="%.1f">%s</text>`, p.x0-8, ty, fmtTick(t, c.unit))
+	}
+	for i, l := range []string{"12:00", "12:15", "12:30", "12:45", "13:00"} {
+		d.text(p.x0+float64(i)*(p.x1-p.x0)/4, p.y1+18, "", l)
+	}
+
+	return p
+}
+
+func fmtTick(v float64, unit string) string {
+	s := strconv.FormatFloat(v, 'f', -1, 64)
+	if v == 0 || unit == "" {
+		return s
+	}
+
+	return s + unit
+}
+
+func (p panel) x(i float64) float64 { return p.x0 + i*(p.x1-p.x0)/float64(p.c.n-1) }
+func (p panel) y(v float64) float64 {
+	return p.y1 - (v-p.c.min)/(p.c.max-p.c.min)*(p.y1-p.y0)
+}
+
+// slot returns the left edge and width of bar i.
+func (p panel) slot(i int) (float64, float64) {
+	w := (p.x1 - p.x0) / float64(p.c.n)
+	return p.x0 + float64(i)*w + 1, w - 2
+}
+
+type label struct {
+	y    float64
+	name string
+}
+
+// labels draws direct labels at x, moving them apart so they do not overlap.
+func (p panel) labels(x float64, ls []label) {
+	sort.Slice(ls, func(i, j int) bool { return ls[i].y < ls[j].y })
+	for i := 1; i < len(ls); i++ {
+		ls[i].y = math.Max(ls[i].y, ls[i-1].y+15)
+	}
+	if over := ls[len(ls)-1].y - (p.y1 + 4); over > 0 {
+		for i := range ls {
+			ls[i].y -= over
+		}
+	}
+	for _, l := range ls {
+		p.d.text(x, l.y, "s", l.name)
+	}
+}
+
+// lines draws each series as a 2px line, later ones on top, and labels it
+// at its end.
+func (p panel) lines(ss ...series) {
+	ls := make([]label, len(ss))
+	for i, s := range ss {
+		var b strings.Builder
+		for j, v := range s.values {
+			cmd := "L"
+			if j == 0 {
+				cmd = "M"
+			}
+			fmt.Fprintf(&b, "%s%.1f %.1f", cmd, p.x(float64(j)), p.y(v))
+		}
+		fmt.Fprintf(&p.d.back, `<path d="%s" fill="none" stroke="%s" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`, b.String(), s.color)
+		ls[i] = label{p.y(s.values[len(s.values)-1]), s.name}
+	}
+	p.labels(p.x1+10, ls)
+}
+
+// stack draws stacked bars with a 2px gap between bars and segments. With
+// direct, the series are labeled right of the run of high bars, at the
+// height of the tallest bar.
+func (p panel) stack(direct bool, ss ...series) {
+	total := func(i int) float64 {
+		t := 0.0
+		for _, s := range ss {
+			t += s.values[i]
+		}
+		return t
+	}
+	for i := range p.c.n {
+		x, w := p.slot(i)
+		base := 0.0
+		for _, s := range ss {
+			v := s.values[i]
+			if v <= 0 {
+				continue
+			}
+			top, bottom := p.y(base+v), p.y(base)
+			if base > 0 {
+				bottom -= 2
+			}
+			if bottom-top > 0.5 {
+				fmt.Fprintf(&p.d.back, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1.5" fill="%s"/>`, x, top, w, bottom-top, s.color)
+			}
+			base += v
+		}
+	}
+	if !direct {
+		return
+	}
+
+	j := 0
+	for i := range p.c.n {
+		if total(i) > total(j) {
+			j = i
+		}
+	}
+	end := j
+	for end+1 < p.c.n && total(end+1) > total(j)/4 {
+		end++
+	}
+	x, w := p.slot(end)
+	lx := x + w + 8
+	// Bars right of the run would sit under the labels: label at the plot end.
+	for i := end + 1; i < p.c.n; i++ {
+		if total(i) > 0.3 {
+			lx = p.x1 + 10
+		}
+	}
+	ls := make([]label, len(ss))
+	base := 0.0
+	for i, s := range ss {
+		ls[i] = label{p.y(base + s.values[j]/2), s.name}
+		base += s.values[j]
+	}
+	p.labels(lx, ls)
+}
+
+// band shades the points from..to behind the series, with a caption.
+func (p panel) band(from, to float64, caption string) {
+	x0, x1 := p.x(from), p.x(to)
+	fmt.Fprintf(&p.d.back, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="%s" opacity="0.18"/>`, x0, p.y0, x1-x0, p.y1-p.y0, chartRed)
+	p.d.text(x0+6, p.y0+12, "s", caption)
+}
+
+// ~ Example data: one hour of orders.created, orders.cancelled and
+// payments.captured. The orders.created handler slows down between 12:20
+// and 12:32; the payments.captured HTTP subscriber fails between 12:40 and
+// 12:44.
+
+const points, bars = 61, 30
+
+func jitter(i int, a float64) float64 {
+	return a * (math.Sin(float64(i)*1.7) + 0.5*math.Sin(float64(i)*4.3)) / 1.5
+}
+
+// window is 0 outside minute from..to and ramps to 1 inside it.
+func window(m, from, to float64) float64 {
+	switch {
+	case m < from || m > to:
+		return 0
+	case m < from+2:
+		return (m - from) / 2
+	case m > to-2:
+		return (to - m) / 2
+	default:
+		return 1
+	}
+}
+
+func incident(m float64) float64 { return window(m, 20, 32) }
+
+// curve returns one value per minute.
+func curve(f func(i int, m float64) float64) []float64 {
+	vs := make([]float64, points)
+	for i := range vs {
+		vs[i] = f(i, float64(i))
+	}
+
+	return vs
+}
+
+// perBar returns one value per 2-minute bar.
+func perBar(f func(i int, m float64) float64) []float64 {
+	vs := make([]float64, bars)
+	for i := range vs {
+		vs[i] = f(i, float64(2*i)+1)
+	}
+
+	return vs
+}
+
+func sentCreated() []float64 {
+	return curve(func(i int, m float64) float64 { return 120 + 15*math.Sin(m/6) + jitter(i, 4) })
+}
+
+func sentCancelled() []float64 {
+	return curve(func(i int, m float64) float64 { return 30 + 4*math.Sin(m/9+1) + jitter(i+3, 1.5) })
+}
+
+func sentCaptured() []float64 {
+	return curve(func(i int, m float64) float64 { return 70 + 10*math.Sin(m/7+2) + jitter(i+5, 3) })
+}
+
+// consumedCreated drops during the incident and catches up afterwards.
+func consumedCreated() []float64 {
+	sent := sentCreated()
+	vs := make([]float64, points)
+	backlog := 0.0
+	for i, s := range sent {
+		c := s * (1 - 0.45*incident(float64(i)))
+		if incident(float64(i)) == 0 && backlog > 0 {
+			c = math.Min(s+60, s+backlog)
+		}
+		backlog += s - c
+		vs[i] = c
+	}
+
+	return vs
+}
+
+func failCreated() []float64 {
+	return curve(func(i int, m float64) float64 {
+		k := incident(m)
+		return math.Max(0.1, 0.2+7.5*k+jitter(i+5, 0.15+0.8*k))
+	})
+}
+
+func p95Created() []float64 {
+	return curve(func(i int, m float64) float64 { return 45 + 335*incident(m) + jitter(i+3, 6) })
+}
+
+func nakDelayBars() []float64 {
+	return perBar(func(i int, m float64) float64 {
+		k := incident(m)
+		return 0.15 + 5.5*k + jitter(i+11, 0.1+1.2*k)
+	})
+}
+
+func termBars() []float64 {
+	return perBar(func(i int, m float64) float64 {
+		if incident(m) > 0.5 {
+			return 0.6 + jitter(i+2, 0.3)
+		}
+		return 0
+	})
+}
+
+func subjectSeries(created, cancelled, captured []float64) []series {
+	return []series{
+		{"orders.created", chartBlue, created},
+		{"orders.cancelled", chartGreen, cancelled},
+		{"payments.captured", chartPurple, captured},
+	}
+}
+
+// queryChart is a single chart for one example query.
+func queryChart(name, alt string, c chart, draw func(panel)) *diagram {
+	const w, h = 680.0, 250.0
+
+	d := newDiagram(name, alt, w, h)
+	c.labelW = 150
+	if c.n == 0 {
+		c.n = points
+	}
+	draw(d.panel(0, 0, w, h, c))
+
+	return d
+}
+
+func queryCharts() []*diagram {
+	sub := func(created, cancelled, captured []float64) []series {
+		return subjectSeries(created, cancelled, captured)
+	}
+	flat := func(level, a float64, seed int) []float64 {
+		return curve(func(i int, _ float64) float64 { return math.Max(0, level+jitter(i+seed, a)) })
+	}
+
+	publishRate := sub(sentCreated(), sentCancelled(), sentCaptured())
+	publishErr := sub(flat(0.05, 0.04, 1), flat(0.02, 0.02, 2),
+		curve(func(i int, m float64) float64 { return 0.05 + 2.8*window(m, 40, 44) + jitter(i, 0.05) }))
+	consumeRate := sub(consumedCreated(), sentCancelled(), sentCaptured())
+	failRatio := sub(failCreated(), flat(0.1, 0.05, 4), flat(0.3, 0.1, 6))
+	p95 := sub(p95Created(), flat(25, 3, 2), flat(60, 6, 9))
+	avg := sub(curve(func(i int, m float64) float64 { return 22 + 110*incident(m) + jitter(i, 2) }), flat(12, 1.5, 3), flat(30, 3, 8))
+
+	sent, consumed := sentCreated(), consumedCreated()
+	gap := make([]float64, points)
+	for i := range gap {
+		gap[i] = sent[i] - consumed[i]
+	}
+
+	nakDelay, term := nakDelayBars(), termBars()
+	nak := perBar(func(i int, m float64) float64 { return 2 + 3*window(m, 40, 44) + jitter(i+4, 0.5) })
+
+	termPerMin := curve(func(i int, m float64) float64 {
+		if incident(m) > 0.5 {
+			return 36 + jitter(i+2, 12)
+		}
+		return 0
+	})
+	termIncrease := make([]float64, points)
+	for i := range termIncrease {
+		for j := max(0, i-14); j <= i; j++ {
+			termIncrease[i] += termPerMin[j]
+		}
+	}
+	firstFiring, lastFiring := -1.0, 0.0
+	for i, v := range termIncrease {
+		if v > 0 {
+			if firstFiring < 0 {
+				firstFiring = float64(i)
+			}
+			lastFiring = float64(i)
+		}
+	}
+
+	ackErr := curve(func(i int, m float64) float64 { return 1.8 * window(m, 50, 53) })
+
+	return []*diagram{
+		queryChart("query-publish-rate",
+			"Publish rate per subject over one hour: orders.created about 120, payments.captured about 70 and orders.cancelled about 30 messages per second",
+			chart{title: "Publish rate (messages / s)", max: 200, ticks: []float64{0, 100, 200}, legend: publishRate},
+			func(p panel) { p.lines(publishRate...) }),
+		queryChart("query-publish-errors",
+			"Publish error ratio per subject: near 0 for all subjects, except payments.captured, which rises to about 3 percent between 12:40 and 12:44",
+			chart{title: "Publish error ratio", max: 4, ticks: []float64{0, 2, 4}, unit: " %", legend: publishErr},
+			func(p panel) { p.lines(publishErr...) }),
+		queryChart("query-consume-rate",
+			"Handler throughput per subject: orders.created drops from about 120 to about 65 messages per second between 12:20 and 12:32, then rises to about 180 while it catches up",
+			chart{title: "Handler throughput (messages / s)", max: 200, ticks: []float64{0, 100, 200}, legend: consumeRate},
+			func(p panel) { p.lines(consumeRate...) }),
+		queryChart("query-failure-ratio",
+			"Handler failure ratio per subject: below 0.5 percent, except orders.created, which rises to about 8 percent between 12:20 and 12:32",
+			chart{title: "Handler failure ratio", max: 10, ticks: []float64{0, 5, 10}, unit: " %", legend: failRatio},
+			func(p panel) { p.lines(failRatio...) }),
+		queryChart("query-p95-duration",
+			"p95 handler duration per subject: orders.created rises from about 45 ms to about 380 ms between 12:20 and 12:32; payments.captured stays at about 60 ms and orders.cancelled at about 25 ms",
+			chart{title: "p95 handler duration", max: 400, ticks: []float64{0, 200, 400}, unit: " ms", legend: p95},
+			func(p panel) { p.lines(p95...) }),
+		queryChart("query-p99-publish",
+			"p99 publish latency per transport: nats-jetstream stays at about 6 ms; http is about 22 ms and rises to about 80 ms between 12:40 and 12:44",
+			chart{title: "p99 publish latency", max: 100, ticks: []float64{0, 50, 100}, unit: " ms", legend: []series{
+				{"nats-jetstream", chartBlue, nil}, {"http", chartGreen, nil},
+			}},
+			func(p panel) {
+				p.lines(
+					series{"nats-jetstream", chartBlue, curve(func(i int, _ float64) float64 { return 6 + jitter(i, 1) })},
+					series{"http", chartGreen, curve(func(i int, m float64) float64 { return 22 + 60*window(m, 40, 44) + jitter(i+6, 3) })},
+				)
+			}),
+		queryChart("query-avg-duration",
+			"Average handler duration per subject: orders.created rises from about 22 ms to about 130 ms between 12:20 and 12:32; payments.captured stays at about 30 ms and orders.cancelled at about 12 ms",
+			chart{title: "Average handler duration", max: 160, ticks: []float64{0, 80, 160}, unit: " ms", legend: avg},
+			func(p panel) { p.lines(avg...) }),
+		queryChart("query-gap",
+			"Producer/consumer gap for orders.created: 0 until 12:20, about +55 messages per second until 12:32 while consumers fall behind, then about -60 while they catch up, then back to 0",
+			chart{title: "Sent minus consumed (messages / s)", min: -80, max: 80, ticks: []float64{-80, 0, 80}},
+			func(p panel) { p.lines(series{"orders.created", chartBlue, gap}) }),
+		queryChart("query-ack-outcomes",
+			"Outcomes other than ack per second, stacked per 2 minutes: about 2 naks per second, rising to about 5 between 12:40 and 12:44; nak_with_delay rises to about 6 and term to about 0.6 between 12:20 and 12:32",
+			chart{title: "Outcomes other than ack / s", max: 12, ticks: []float64{0, 6, 12}, n: bars, legend: []series{
+				{"nak", chartPurple, nil}, {"nak_with_delay", chartYellow, nil}, {"term", chartRed, nil},
+			}},
+			func(p panel) {
+				p.stack(true,
+					series{"nak", chartPurple, nak},
+					series{"nak_with_delay", chartYellow, nakDelay}, series{"term", chartRed, term})
+			}),
+		queryChart("query-term-alert",
+			"Terminated orders.created messages in the last 15 minutes: 0 until 12:21, rising to about 400 by 12:32, back to 0 at about 12:46; the alert fires while the value is above 0",
+			chart{title: "Terminated messages (15 min)", max: 500, ticks: []float64{0, 250, 500}},
+			func(p panel) {
+				p.band(firstFiring, lastFiring, "alert firing")
+				p.lines(series{"orders.created", chartRed, termIncrease})
+			}),
+		queryChart("query-ack-errors",
+			"Failed ack calls per second: 0, except about 1.8 between 12:50 and 12:53 while the connection is lost",
+			chart{title: "Failed ack calls / s", max: 4, ticks: []float64{0, 2, 4}},
+			func(p panel) { p.lines(series{"ack", chartRed, ackErr}) }),
+	}
+}
+
+// traceRow is one span in a trace query result.
+type traceRow struct {
+	trace, span, match, duration, class string
+}
+
+// traceResults draws a trace search result list like a trace viewer.
+func traceResults(name, alt string, rows []traceRow) *diagram {
+	const w, rowH = 760.0, 32.0
+
+	h := 52 + rowH*float64(len(rows)) + 10
+	d := newDiagram(name, alt, w, h)
+	fmt.Fprintf(&d.back, `<rect width="%.0f" height="%.0f" rx="10" fill="%s"/>`, w, h, chartPanel)
+	d.text(20, 26, "s", "trace")
+	d.text(120, 26, "s", "span")
+	d.text(370, 26, "s", "details")
+	d.text(w-20, 26, "e", "duration")
+	for i, r := range rows {
+		y := 52 + rowH*float64(i) + rowH/2
+		fmt.Fprintf(&d.back, `<path d="M20 %.1fH%.1f" stroke="%s" stroke-width="1"/>`, y-rowH/2, w-20, chartGrid)
+		fmt.Fprintf(&d.back, `<rect class="%s" x="106" y="%.1f" width="4" height="18" rx="2"/>`, r.class, y-9)
+		fmt.Fprintf(&d.back, `<text class="sub s" x="20" y="%.1f">%s</text>`, y, html.EscapeString(r.trace))
+		fmt.Fprintf(&d.back, `<text class="sub s" x="120" y="%.1f">%s</text>`, y, html.EscapeString(r.span))
+		fmt.Fprintf(&d.back, `<text class="sub s" x="370" y="%.1f">%s</text>`, y, html.EscapeString(r.match))
+		fmt.Fprintf(&d.back, `<text class="sub e" x="%.1f" y="%.1f">%s</text>`, w-20, y, html.EscapeString(r.duration))
+	}
+
+	return d
+}
+
+func traceQueries() []*diagram {
+	return []*diagram{
+		traceResults("traceql-failed",
+			"Three process orders.created consumer spans with status error, each with its error message",
+			[]traceRow{
+				{"9a1c3e…", "process orders.created", "error: inventory: timeout", "412 ms", "err"},
+				{"51d0b7…", "process orders.created", "error: inventory: timeout", "398 ms", "err"},
+				{"e47a21…", "process orders.created", "error: validate: missing sku", "2 ms", "err"},
+			}),
+		traceResults("traceql-slow",
+			"Three process consumer spans longer than 500 ms: 1.24 s, 640 ms and 512 ms",
+			[]traceRow{
+				{"c3f81a…", "process orders.created", "duration > 500ms", "1.24 s", "out"},
+				{"7b20de…", "process orders.created", "duration > 500ms", "640 ms", "out"},
+				{"0e9f42…", "process payments.captured", "duration > 500ms", "512 ms", "out"},
+			}),
+		traceResults("traceql-message-id",
+			"Spans of message ORD-1042 across two traces: the producer span send orders.created, a process span that nak'ed with delay, and the redelivered process span that acked",
+			[]traceRow{
+				{"4bf92f…", "send orders.created", "messaging.message.id = ORD-1042", "3 ms", "in"},
+				{"9a1c3e…", "process orders.created", "goflux.ack.action = nak_with_delay", "412 ms", "err"},
+				{"d81b6c…", "process orders.created", "goflux.ack.action = ack", "38 ms", "out"},
+			}),
+		traceResults("traceql-nak",
+			"Three process spans nak'ed after 3 or more deliveries, with their action and delivery count",
+			[]traceRow{
+				{"5e7c90…", "process orders.created", "nak_with_delay · delivery 3", "405 ms", "err"},
+				{"a20f6d…", "process orders.created", "nak_with_delay · delivery 4", "391 ms", "err"},
+				{"f1c94b…", "process orders.created", "nak · delivery 3", "12 ms", "err"},
+			}),
+		traceResults("traceql-term",
+			"Two process spans with goflux.ack.action term, one after 5 deliveries and one for an invalid order on the first delivery",
+			[]traceRow{
+				{"8d3e25…", "process orders.created", "term · delivery 5", "402 ms", "err"},
+				{"e47a21…", "process orders.created", "term · delivery 1", "2 ms", "err"},
+			}),
+		traceResults("traceql-duplicate",
+			"Two send orders.created producer spans with goflux.message.duplicate true, from retries that JetStream dropped",
+			[]traceRow{
+				{"2c6a19…", "send orders.created", "goflux.message.duplicate = true", "4 ms", "in"},
+				{"b90e3f…", "send orders.created", "goflux.message.duplicate = true", "3 ms", "in"},
+			}),
+		traceResults("traceql-dead-letter",
+			"Two process spans with a pipe.dead_letter event, each with the reason",
+			[]traceRow{
+				{"6f02ac…", "process orders.created", "pipe.dead_letter: map: invalid sku", "5 ms", "err"},
+				{"19b4d7…", "process orders.created", "pipe.dead_letter: map: invalid sku", "4 ms", "err"},
+			}),
+		traceResults("traceql-relay",
+			"Two consumer traces where process orders.created has the descendant producer span send shipments.requested",
+			[]traceRow{
+				{"9a1c3e…", "process orders.created", "» send shipments.requested", "41 ms", "out"},
+				{"d81b6c…", "process orders.created", "» send shipments.requested", "38 ms", "out"},
+			}),
+	}
 }
 
 // ~ Scene
