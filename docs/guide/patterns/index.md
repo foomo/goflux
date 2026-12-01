@@ -9,6 +9,7 @@ Every pattern has a **Diagram** tab next to the code. The diagrams are animation
 | [At-Least-Once](./at-least-once.md) (manual ack) | `Publisher` + `Subscriber` + `WithManualAck`, middleware ack | jetstream |
 | [Pull Consumer](./pull-consumer.md) | `Subscriber` + consumer config + middleware | jetstream |
 | [Manual Ack/Nak/Term](./at-least-once.md#manual-ack) | `Subscriber` + `WithManualAck()` | jetstream |
+| [Exactly-Once (publish dedup)](./at-least-once.md#publish-deduplication) | `Publisher` + `goflux.WithMessageID` (sent as `Nats-Msg-Id`) | jetstream |
 | [Request-Reply](./request-reply.md) | `Requester` + `Responder` | nats, http |
 | [Queue Groups](./queue-groups.md) | `Subscriber` + `WithQueueGroup` | nats |
 | [Fan-out](./fan-out-fan-in.md) | `bridge.ToStream` + goflow `Tee` / `FanOut` | any |

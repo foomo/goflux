@@ -202,18 +202,14 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 		// the producer is waiting for the consumer.
 		remoteSpanCtx := s.tel.ExtractSpanContext(ctx, jetstreamHeaderCarrier{Headers: msg.Headers()})
 
-		msgCtx := ctx
-		if id := msg.Headers().Get(goflux.MessageIDHeader); id != "" {
-			msgCtx = goflux.WithMessageID(msgCtx, id)
-		}
-
 		m := goflux.Message[T]{
 			Subject: msg.Subject(),
 			Payload: v,
 			Header:  extractGofluxHeaders(msg.Headers()),
+			ID:      msg.Headers().Get(jetstream.MsgIDHeader),
 		}.WithAcker(&jsAcker{msg: msg})
 
-		if err := s.tel.RecordProcess(msgCtx, subject, system, func(ctx context.Context) error {
+		if err := s.tel.RecordProcess(ctx, subject, system, func(ctx context.Context) error {
 			sp := trace.SpanFromContext(ctx)
 			sp.SetAttributes(
 				semconv.MessagingMessageBodySize(len(msg.Data())),
@@ -225,8 +221,8 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 			}
 
 			return handler(ctx, m)
-		}, goflux.WithRemoteSpanContext(remoteSpanCtx)); err != nil {
-			slog.ErrorContext(msgCtx, "jetstream subscriber: handler error",
+		}, goflux.WithRemoteSpanContext(remoteSpanCtx), goflux.WithProcessMessageID(m.ID)); err != nil {
+			slog.ErrorContext(ctx, "jetstream subscriber: handler error",
 				slog.String("subject", subject),
 				slog.Any("error", err),
 			)

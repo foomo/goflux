@@ -6,16 +6,19 @@ Code examples with a flow have a **Diagram** tab next to the code. The diagrams 
 
 ## Message[T]
 
-`Message[T]` is the unit passed to every handler. It carries the routing key, a fully decoded payload, optional headers, and acknowledgment controls:
+`Message[T]` is the unit passed to every handler. It carries the routing key, a fully decoded payload, optional headers, the message ID, and acknowledgment controls:
 
 ```go
 type Message[T any] struct {
     Subject string `json:"subject"`
     Payload T      `json:"payload"`
     Header  Header `json:"header,omitempty"`
+    ID      string `json:"id,omitempty"`
     // unexported: acker Acker
 }
 ```
+
+`ID` is the message ID the publisher set with `goflux.WithMessageID` (the `Nats-Msg-Id` on NATS). Like `Header`, it describes the received message only: messages published from the handler do not inherit it. See [Message ID](/integrations/opentelemetry#message-id).
 
 Use the constructors to create messages:
 
@@ -326,11 +329,11 @@ Compose multiple middleware with `Chain`. The first middleware in the list is th
 ```go
 wrapped := goflux.Chain[OrderEvent](
     middleware.AutoAck[OrderEvent](),
-    middleware.InjectMessageID[OrderEvent](),
+    middleware.ForwardMessageID[OrderEvent](),
 )(handler)
 ```
 
-See [Middleware](/middleware/) for messaging-specific middleware (`AutoAck`, `RetryAck`, `InjectMessageID`, `InjectHeader`, `ForwardMessageID`). For stream-processing operators (concurrency, filtering, deduplication, throttling), use [goflow](https://github.com/foomo/goflow) via `bridge.ToStream`.
+See [Middleware](/middleware/) for messaging-specific middleware (`AutoAck`, `RetryAck`, `KeepAlive`, `InjectHeader`, `ForwardMessageID`). For stream-processing operators (concurrency, filtering, deduplication, throttling), use [goflow](https://github.com/foomo/goflow) via `bridge.ToStream`.
 
 ## Key Design Rules
 

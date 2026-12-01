@@ -527,9 +527,9 @@ func middlewareChain() *diagram {
 	const top, bottom, boxW = 45.0, 105.0, 150.0
 
 	d := newDiagram("middleware-chain",
-		"Chain(AutoAck, InjectMessageID)(handler): m1 passes AutoAck, then InjectMessageID, then the handler; nil returns through both and AutoAck acks", 0, 150)
+		"Chain(AutoAck, ForwardMessageID)(handler): m1 passes AutoAck, then ForwardMessageID, then the handler; nil returns through both and AutoAck acks", 0, 150)
 	cx := []float64{150, 390, 630}
-	labels := []string{"AutoAck\nack on nil", "InjectMessageID\nID into ctx", "handler\nreturns nil"}
+	labels := []string{"AutoAck\nack on nil", "ForwardMessageID\nmsg.ID into ctx", "handler\nreturns nil"}
 
 	for i, x := range cx {
 		d.box(x, (top+bottom)/2, boxW, 100, labels[i])

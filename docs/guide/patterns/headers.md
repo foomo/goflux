@@ -117,7 +117,7 @@ This prefixing avoids collisions with standard HTTP headers and transport-level 
 
 ## Automatic Propagation
 
-Trace context (W3C Trace Context) and message ID (`X-Message-ID`) are sent automatically by the NATS, JetStream and HTTP transports. They do not flow through the `Header` field -- they use dedicated context keys and transport-specific mechanisms:
+Trace context (W3C Trace Context) and message ID (`Nats-Msg-Id` on NATS and JetStream, `X-Message-ID` on HTTP) are sent automatically by the NATS, JetStream and HTTP transports. They do not flow through the `Header` field -- they use dedicated context keys and transport-specific mechanisms:
 
 ```go
 // Message ID — set via context, not Header.
@@ -125,7 +125,9 @@ ctx = goflux.WithMessageID(ctx, "msg-abc-123")
 pub.Publish(ctx, "events.created", event)
 
 // On the subscriber side:
-id := goflux.MessageID(ctx) // "msg-abc-123"
+id := msg.ID // "msg-abc-123"
 ```
+
+Trace context flows on to messages published from the handler; the message ID does not (see [Message ID](/integrations/opentelemetry#message-id)).
 
 You do not need to manually add trace context or message IDs to the `Header` map.

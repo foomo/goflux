@@ -7,11 +7,17 @@ import (
 
 // Message is the unit passed to every Handler. Subject carries the routing
 // key (e.g. a NATS subject or HTTP path); Payload holds the decoded value;
-// Header carries optional metadata; acker provides acknowledgment controls.
+// Header carries optional metadata; ID carries the message ID the publisher
+// set with [WithMessageID]; acker provides acknowledgment controls.
+//
+// Like Header, ID describes the received message only. Messages published
+// from a handler do not inherit it; use middleware.ForwardMessageID to
+// forward it explicitly.
 type Message[T any] struct {
 	Subject string `json:"subject"`
 	Payload T      `json:"payload"`
 	Header  Header `json:"header,omitempty"`
+	ID      string `json:"id,omitempty"`
 	acker   Acker
 }
 

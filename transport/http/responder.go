@@ -83,10 +83,6 @@ func (r *Responder[Req, Resp]) Serve(ctx context.Context, subject string, handle
 
 		msgCtx := r.tel.ExtractContext(httpReq.Context(), propagation.HeaderCarrier(httpReq.Header))
 
-		if id := httpReq.Header.Get(goflux.MessageIDHeader); id != "" {
-			msgCtx = goflux.WithMessageID(msgCtx, id)
-		}
-
 		_ = r.tel.RecordProcess(msgCtx, subject, system, func(ctx context.Context) error {
 			sp := trace.SpanFromContext(ctx)
 			sp.SetAttributes(
@@ -118,7 +114,7 @@ func (r *Responder[Req, Resp]) Serve(ctx context.Context, subject string, handle
 			_, _ = w.Write(respBody)
 
 			return nil
-		})
+		}, goflux.WithProcessMessageID(httpReq.Header.Get(goflux.MessageIDHeader)))
 	})
 
 	<-ctx.Done()

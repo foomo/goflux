@@ -19,9 +19,16 @@ func NewPublisher[T any](bus *Bus[T], opts ...Option) *Publisher[T] {
 	return &Publisher[T]{bus: bus, tel: cfg.tel}
 }
 
-// Publish delivers v to every subscriber currently registered on subject.
+// Publish delivers v to every subscriber currently registered on subject. The
+// message ID from [goflux.WithMessageID] travels with the message, like the
+// message ID header of network transports.
 func (p *Publisher[T]) Publish(ctx context.Context, subject string, v T) error {
-	msg := goflux.Message[T]{Subject: subject, Payload: v, Header: goflux.HeaderFromContext(ctx)}
+	msg := goflux.Message[T]{
+		Subject: subject,
+		Payload: v,
+		Header:  goflux.HeaderFromContext(ctx),
+		ID:      goflux.MessageID(ctx),
+	}
 
 	return p.tel.RecordPublish(ctx, subject, system, func(ctx context.Context) error {
 		return p.bus.publish(ctx, subject, msg)
