@@ -28,9 +28,11 @@ handler := pipe.New[Event](pub,
 
 Request-reply responders record the request ID on the process span only. See [Message ID](/integrations/opentelemetry#message-id).
 
-## `channel.NewSubscriber` returns no error
+## `goflux.consumer.lag` gauge removed
 
-The lag gauge is now registered per subscription, so the constructor cannot fail.
+The gauge only covered the channel transport and reported at most `bufSize` buffered messages. There is no direct replacement. A full buffer blocks the publisher, which shows as rising `messaging.client.operation.duration` for the subject (across all its subscribers, so it does not identify which one is slow); `messaging.process.duration` per subject shows slow handlers. For JetStream backlog, use the server's consumer metrics (`num_pending`, `num_ack_pending`).
+
+Removed: `Telemetry.RegisterLag`, `gofluxconv.ConsumerLag` / `gofluxconv.NewConsumerLag` and `channel.Subscriber.Len`. `channel.NewSubscriber` no longer returns an error, because nothing in it can fail:
 
 ```go
 // Before
@@ -38,33 +40,6 @@ sub, err := channel.NewSubscriber(bus, 16)
 
 // After
 sub := channel.NewSubscriber(bus, 16)
-```
-
-## `Telemetry.RegisterLag` returns an unregister function
-
-```go
-// Before
-gauge, err := tel.RegisterLag(subject, lagFn)
-
-// After
-unregister := tel.RegisterLag(subject, lagFn)
-defer unregister()
-```
-
-The gauge honors `WithDestinationTemplate` and sums the lag of all registrations with the same destination.
-
-## `gofluxconv.NewConsumerLag` creates the instrument only
-
-```go
-// Before
-lag, err := gofluxconv.NewConsumerLag(meter, subject, lagFn)
-
-// After
-lag, err := gofluxconv.NewConsumerLag(meter)
-_, err = meter.RegisterCallback(func(_ context.Context, obs metric.Observer) error {
-    lag.Observe(obs, lagFn(), lag.AttrDestinationName(subject))
-    return nil
-}, lag.Inst())
 ```
 
 ## `Message` JSON key `nats` renamed to `subject`

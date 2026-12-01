@@ -109,10 +109,9 @@ goflux headers are prefixed with `X-Goflux-` when sent as HTTP headers. The subs
 ```go
 // Publisher sends: X-Goflux-X-Tenant-ID: acme (canonicalized to X-Goflux-X-Tenant-Id)
 // Subscriber receives: msg.Header = {"X-Tenant-Id": ["acme"]}
-// msg.Header.Get("X-Tenant-ID") still returns "acme" (case-insensitive fallback)
 ```
 
-HTTP changes the case of header keys, so read headers with `Get` instead of indexing the map.
+Header keys are case-sensitive, as in NATS. HTTP canonicalizes keys on the wire, so a key sent over HTTP arrives in canonical form. Use canonical keys such as `X-Tenant-Id` for headers that cross an HTTP transport.
 
 This prefixing avoids collisions with standard HTTP headers and transport-level headers (Content-Type, trace context, etc.).
 
