@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 126" width="760" height="126" role="img" aria-label="Two send orders.created producer spans with goflux.message.duplicate true, from retries that JetStream dropped">
+<style>
+text{font:600 14px ui-monospace,SFMono-Regular,Menlo,monospace;text-anchor:middle;dominant-baseline:central;fill:#303446}
+.op{fill:#c6d0f5}
+.sub{font:500 12px ui-monospace,SFMono-Regular,Menlo,monospace;fill:#a5adce}
+.lbl{font:500 13px ui-sans-serif,system-ui,sans-serif;fill:#838ba7}
+.s{text-anchor:start}.e{text-anchor:end}
+.in{fill:#8caaee}.mid{fill:#ca9ee6}.out{fill:#a6d189}.err{fill:#e78284}
+.box{fill:#414559;stroke:#838ba7;stroke-width:1.5}
+.wire{stroke:#838ba7;stroke-width:1.5;stroke-dasharray:4 4;fill:none}
+.zone{fill:none;stroke:#626880;stroke-width:1.5;stroke-dasharray:8 5}
+@media (prefers-reduced-motion:reduce){g{animation:none!important}.k{opacity:1}.h{opacity:0}}
+</style>
+<style>
+</style>
+<rect width="760" height="126" rx="10" fill="#292c3c"/><text class="lbl s" x="20.0" y="26.0">trace</text><text class="lbl s" x="120.0" y="26.0">span</text><text class="lbl s" x="370.0" y="26.0">details</text><text class="lbl e" x="740.0" y="26.0">duration</text><path d="M20 52.0H740.0" stroke="#414559" stroke-width="1"/><rect class="in" x="106" y="59.0" width="4" height="18" rx="2"/><text class="sub s" x="20" y="68.0">2c6a19…</text><text class="sub s" x="120" y="68.0">send orders.created</text><text class="sub s" x="370" y="68.0">goflux.message.duplicate = true</text><text class="sub e" x="740.0" y="68.0">4 ms</text><path d="M20 84.0H740.0" stroke="#414559" stroke-width="1"/><rect class="in" x="106" y="91.0" width="4" height="18" rx="2"/><text class="sub s" x="20" y="100.0">b90e3f…</text><text class="sub s" x="120" y="100.0">send orders.created</text><text class="sub s" x="370" y="100.0">goflux.message.duplicate = true</text><text class="sub e" x="740.0" y="100.0">3 ms</text>
+</svg>
