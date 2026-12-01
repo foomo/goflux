@@ -2,6 +2,7 @@ package jetstream_test
 
 import (
 	"fmt"
+	"os"
 	"time"
 
 	natsserver "github.com/nats-io/nats-server/v2/server"
@@ -14,11 +15,20 @@ type Event struct {
 }
 
 func newServer() (*natsserver.Server, *nats.Conn) {
+	// Without StoreDir every server shares nats-server's default
+	// os.TempDir()/nats/jetstream, so parallel tests and reruns see each
+	// other's streams and consumer state.
+	storeDir, err := os.MkdirTemp("", "goflux-jetstream-")
+	if err != nil {
+		panic(fmt.Sprintf("store dir: %s", err))
+	}
+
 	opts := &natsserver.Options{
 		Host:      "127.0.0.1",
 		Port:      -1,
 		NoLog:     true,
 		JetStream: true,
+		StoreDir:  storeDir,
 	}
 
 	srv, err := natsserver.NewServer(opts)
