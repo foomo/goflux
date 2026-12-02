@@ -7,7 +7,7 @@ Thank you for your interest in contributing to our project! This guide will help
 1. Fork this repository
 2. Create a new branch: `git checkout -b feature/your-feature-name`
 3. Make your changes
-4. Check and fix code style and formatting issues: `make lint`
+4. Check and fix code style and formatting issues: `make lint.fix`
 5. Run checks: `make test`
 6. Run full checks: `make check`
 7. Commit your changes using the conventions below
@@ -26,6 +26,13 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/) for clear
 - `perf:` Performance improvements
 - `test:` Adding or updating tests
 - `chore:` Maintenance tasks, dependencies, etc.
+- `build:` Build system changes
+- `ci:` CI configuration changes
+- `sec:` Security fixes
+- `wip:` Work in progress
+- `revert:` Reverts a previous commit
+
+The subject line is limited to 50 characters. Branch names must start with `feature/` or `fix/`. Both rules are enforced by lefthook hooks.
 
 ## Pull Request Guidelines
 

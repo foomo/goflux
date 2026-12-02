@@ -81,7 +81,6 @@ func (r *Responder[Req, Resp]) ServeWithReady(
 			sp := trace.SpanFromContext(ctx)
 			sp.SetAttributes(
 				semconv.MessagingMessageBodySize(len(msg.Data)),
-				semconv.MessagingOperationTypeProcess,
 			)
 
 			resp, hErr := handler(ctx, req)

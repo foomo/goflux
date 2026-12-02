@@ -26,9 +26,10 @@ stream.
 
 ## Retry-Aware Acknowledgment
 
-For JetStream subscribers with explicit ack, combine the goflow stream with goflux's messaging-specific middleware:
+For JetStream subscribers, create the subscriber with `WithManualAck()` and ack from the stream. Without it, the subscriber acks each message as soon as `ToStream` buffers it, before `Process` runs:
 
 ```go
+sub := gofluxjs.NewSubscriber[Task](cons, codec.Decode, gofluxjs.WithManualAck())
 stream := bridge.ToStream[Task](ctx, sub, "tasks.>", 16)
 
 policy := middleware.NewRetryPolicy(5 * time.Second)
@@ -50,7 +51,7 @@ stream.Process(5, func(ctx context.Context, msg goflux.Message[Task]) error {
 })
 ```
 
-For simpler cases, use `AutoAck` middleware with a handler-based approach:
+For simpler cases, use `AutoAck` middleware with a handler-based approach. The subscriber still needs `WithManualAck()`, otherwise the message is acked twice:
 
 ```go
 handler := goflux.Chain[Task](

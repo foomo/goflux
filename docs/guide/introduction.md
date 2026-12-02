@@ -26,7 +26,7 @@ Every message is `Message[T]` -- fully decoded at the transport boundary. No raw
 
 ## Architecture
 
-goflux is organized into five layers. Each layer depends only on the one above it:
+goflux is organized into five layers. Transports, middleware and pipeline operators build on the core interfaces; transports record telemetry:
 
 ```
 +------------------------------------------------------------+
@@ -38,11 +38,12 @@ goflux is organized into five layers. Each layer depends only on the one above i
 | channel (in-process), nats (NATS core),                    |
 | jetstream (NATS JetStream), http (HTTP POST)               |
 +------------------------------------------------------------+
-| Middleware                                                  |
-| AutoAck, RetryAck, InjectHeader, ForwardMessageID          |
+| Middleware                                                 |
+| AutoAck, RetryAck, KeepAlive, InjectHeader,                |
+| ForwardMessageID                                           |
 +------------------------------------------------------------+
 | Pipeline Operators                                         |
-| pipe.New/NewMap/NewFlatMap, ToChan, bridge.To/FromStream  |
+| pipe.New/NewMap/NewFlatMap, ToChan, bridge.To/FromStream   |
 +------------------------------------------------------------+
 | Telemetry                                                  |
 | OTel tracing + metrics, context propagation, message ID    |

@@ -58,7 +58,6 @@ func (p *Publisher[T]) post(ctx context.Context, subject string, v T) error {
 
 	trace.SpanFromContext(ctx).SetAttributes(
 		semconv.MessagingMessageBodySize(len(b)),
-		semconv.MessagingOperationTypeSend,
 	)
 
 	ct := p.ContentType

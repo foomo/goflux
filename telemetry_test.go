@@ -442,3 +442,23 @@ func TestNewNoopTelemetry_SafeToUse(t *testing.T) {
 
 	tel.RecordAckOutcome(ctx, "ack", "test", nil)
 }
+
+// TestRecord_OperationType asserts that every Record* span carries
+// messaging.operation.type, so transports need not set it themselves.
+func TestRecord_OperationType(t *testing.T) {
+	tel, spanExporter, _ := setupTelemetry(t)
+	ctx := context.Background()
+	noop := func(context.Context) error { return nil }
+
+	require.NoError(t, tel.RecordPublish(ctx, "s", "test", noop))
+	require.NoError(t, tel.RecordProcess(ctx, "s", "test", noop))
+	require.NoError(t, tel.RecordFetch(ctx, "s", "test", 1, noop))
+	require.NoError(t, tel.RecordRequest(ctx, "s", "test", noop))
+
+	spans := spanExporter.GetSpans()
+	require.Len(t, spans, 4)
+
+	for i, want := range []string{"send", "process", "receive", "send"} {
+		assert.Contains(t, spans[i].Attributes, attribute.String("messaging.operation.type", want), spans[i].Name)
+	}
+}

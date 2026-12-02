@@ -23,7 +23,7 @@ func Chain[T any](mws ...Middleware[T]) Middleware[T]
 ## Built-in Middleware
 
 ::: tip Stream Processing
-For stream-processing operators like concurrency limiting, deduplication, throttling, skip/take, and peek, use [goflow](https://github.com/foomo/goflow) via `ToStream`. See [Pipeline Operators](/pipeline/) for the bridge functions.
+For stream-processing operators like concurrency limiting, deduplication, throttling, skip/take, and peek, use [goflow](https://github.com/foomo/goflow) via `bridge.ToStream`. See [Pipeline Operators](/pipeline/) for the bridge functions.
 :::
 
 ### AutoAck
@@ -38,6 +38,42 @@ Acknowledges messages automatically based on the handler result: `nil` error tri
 autoAcked := middleware.AutoAck[Event]()(handler)
 ```
 
+### RetryAck
+
+```go
+func RetryAck[T any](policy RetryPolicy, opts ...RetryAckOption) Middleware[T]
+
+type RetryPolicy func(err error, delivery goflux.Delivery) RetryDecision
+```
+
+Acknowledges messages based on the handler result and a `RetryPolicy`. A `nil` error triggers `Ack()`. On a non-nil error, the policy returns a `RetryDecision` whose `Action` selects the call:
+
+| Action | Call |
+|--------|------|
+| `RetryNak` | `Nak()` -- immediate redelivery |
+| `RetryNakWithDelay` | `NakWithDelay(decision.Delay)` |
+| `RetryTerm` | `Term()` -- no further redelivery |
+
+The policy receives `msg.Delivery()`, which is the zero value when the transport does not report delivery metadata. Messages without an acker are passed through as-is.
+
+Two policies are built in. Both terminate errors marked with `goflux.ErrNonRetryable`:
+
+- `NewRetryPolicy(delay)` -- naks every other error with a fixed delay.
+- `NewBackoffRetryPolicy(initial, maxDelay, opts...)` -- naks with `initial * factor^(NumDelivered-1)`, capped at `maxDelay`. `WithBackoffFactor(f)` sets the factor (default 2). `BackoffRetryPolicyWithMaxDeliveries(n)` terminates the message after `n` deliveries.
+
+```go
+handler := goflux.Chain[Event](
+	middleware.RetryAck[Event](
+		middleware.NewBackoffRetryPolicy(time.Second, 5*time.Minute,
+			middleware.BackoffRetryPolicyWithMaxDeliveries(10),
+		),
+		middleware.RetryAckWithTelemetry(tel),
+	),
+)(handler)
+```
+
+Each outcome is recorded as the `goflux.ack.action` span attribute and the `goflux.processor.ack.outcome` metric. Pass the transport's `Telemetry` with `RetryAckWithTelemetry` so its destination template also bounds the metric's cardinality. On JetStream, create the subscriber with `WithManualAck()`; see [Pull Consumer](/guide/patterns/pull-consumer).
+
 ### KeepAlive
 
 ```go
@@ -46,18 +82,12 @@ func KeepAlive[T any](interval time.Duration) Middleware[T]
 
 Calls `msg.InProgress()` every `interval` while the handler runs, so long-running handlers (imports, batch jobs) are not redelivered when they exceed the transport's ack timeout (JetStream `AckWait`). Choose an interval well below the timeout. The heartbeat stops before the handler's result is returned, so place it inside `AutoAck`/`RetryAck`:
 
-::: code-group
-
-<div class="vp-block active" data-title="Diagram"><img src="../diagrams/middleware-chain.svg" alt="Chain(AutoAck, ForwardMessageID)(handler): m1 passes AutoAck, then ForwardMessageID, then the handler; nil returns through both and AutoAck acks"></div>
-
-```go [Code]
+```go
 handler := goflux.Chain[Event](
 	middleware.RetryAck[Event](middleware.NewBackoffRetryPolicy(time.Second, 5*time.Minute)),
 	middleware.KeepAlive[Event](10*time.Second),
 )(importHandler)
 ```
-
-:::
 
 `NewBackoffRetryPolicy` grows the nak delay with `msg.Delivery().NumDelivered`; see [Pull Consumer](/guide/patterns/pull-consumer).
 
@@ -80,7 +110,7 @@ withHeader := middleware.InjectHeader[Event]()(handler)
 func ForwardMessageID[T any]() Middleware[T]
 ```
 
-Puts the received `msg.ID` into the context via `WithMessageID`, so messages published from the handler carry the same ID. Transports never forward the ID on their own. Use this with pipe's `WithMiddleware` (or `WithMapMiddleware` for `NewMap` and `NewFlatMap`) to forward message IDs across pipe stages, and only into a different JetStream stream.
+Puts the received `msg.ID` into the context via `WithMessageID`, so messages published from the handler carry the same ID. Transports never forward the ID on their own. Use this with pipe's `WithMiddleware` (or `WithMapMiddleware` for `NewMap` and `NewFlatMap`) to forward message IDs across pipe stages. Forward them only into a different JetStream stream.
 
 ::: warning JetStream deduplication
 The message ID is the `Nats-Msg-Id`. A forwarded message that lands in the same JetStream stream as the received one is dropped as a duplicate within the stream's `Duplicates` window. `pipe.NewFlatMap` derives `<id>-<index>` per item, so its items are stored.
@@ -98,7 +128,11 @@ handler := pipe.New[Event](pub,
 
 Use `Chain` to stack multiple middleware into a single wrapper:
 
-```go
+::: code-group
+
+<div class="vp-block active" data-title="Diagram"><img src="../diagrams/middleware-chain.svg" alt="Chain(AutoAck, ForwardMessageID)(handler): m1 passes AutoAck, then ForwardMessageID, then the handler; nil returns through both and AutoAck acks"></div>
+
+```go [Code]
 handler := goflux.Chain[Event](
     middleware.AutoAck[Event](),
     middleware.ForwardMessageID[Event](),
@@ -106,6 +140,8 @@ handler := goflux.Chain[Event](
     return processEvent(ctx, msg.Payload)
 })
 ```
+
+:::
 
 Execution order: `AutoAck` runs first (outermost), then `ForwardMessageID`, then the inner handler. Errors propagate back through each layer in reverse order.
 

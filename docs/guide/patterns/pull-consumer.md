@@ -125,7 +125,7 @@ policy := middleware.RetryPolicy(func(err error, delivery goflux.Delivery) middl
 	return middleware.RetryDecision{Action: middleware.RetryNakWithDelay, Delay: 5 * time.Second}
 })
 
-handler := goflux.Chain[Task](
+retryHandler := goflux.Chain[Task](
 	middleware.RetryAck[Task](policy),
 )(myHandler)
 ```

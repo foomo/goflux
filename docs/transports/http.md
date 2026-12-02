@@ -39,7 +39,7 @@ func NewSubscriber[T any](decoder goencode.Decoder[T, []byte], opts ...Subscribe
 - **`Mux()`** -- returns the internal `*http.ServeMux` on which `Subscribe` registers routes. Mount it on your server.
 
 ::: warning
-`ready` reports **mux registration only**. This Subscriber does not own a listener, so it cannot report that the HTTP server is accepting connections. Callers that need that must additionally synchronise on their own server startup.
+`ready` reports **mux registration only**. This Subscriber does not own a listener, so it cannot report that the HTTP server is accepting connections. Callers that need that must additionally synchronize on their own server startup.
 :::
 
 `Close` is a no-op. Shutdown is handled by the outer `http.Server`.
@@ -82,19 +82,21 @@ func NewResponder[Req, Resp any](
 
 `Serve` registers the handler for `POST {basePath}/{subject}` and blocks until the context is cancelled. The responder decodes the incoming request body, passes it to the `goflux.RequestHandler[Req, Resp]`, encodes the response, and writes it back with `Content-Type: application/json` and status 200.
 
+`ServeWithReady` behaves like `Serve` but calls `ready` once the route is registered on the mux. Use it when a request follows right after `Serve` starts; otherwise the request can get a 404. `ready` reports mux registration only, not that your HTTP server accepts connections.
+
 `Mux()` returns the underlying `*http.ServeMux` for mounting on an HTTP server.
 
 `Close` is a no-op.
 
 ## Options
 
-### Publisher Options
+### Publisher and Requester Options
 
 | Option | Description |
 |--------|-------------|
 | `WithPublisherTelemetry(t *goflux.Telemetry)` | Sets the OTel telemetry instance. A default is created from OTel globals if not provided. |
 
-### Subscriber Options
+### Subscriber and Responder Options
 
 | Option | Description |
 |--------|-------------|
@@ -119,6 +121,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 
 	json "github.com/foomo/goencode/json/v1"
@@ -138,9 +141,9 @@ func main() {
 	codec := json.NewCodec[Event]()
 
 	// Subscriber -- exposes an HTTP handler, does not own a listener.
-	sub := gofluxhttp.NewSubscriber[Event](codec.Decode, gofluxhttp.WithBasePath("/hooks"))
+	sub := gofluxhttp.NewSubscriber[Event](codec.Decode)
 
-	// Register a handler for POST /hooks/events.created
+	// Build the handler and mount it at POST /hooks/events.created.
 	handler := sub.Handler("events.created", func(ctx context.Context, msg goflux.Message[Event]) error {
 		fmt.Printf("received: %s %s\n", msg.Payload.ID, msg.Payload.Name)
 		return nil
@@ -149,10 +152,15 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/hooks/events.created", handler)
 
-	// Start the HTTP server.
-	srv := &http.Server{Addr: ":8080", Handler: mux}
+	// Listen before publishing, so the first request cannot be refused.
+	ln, err := net.Listen("tcp", ":8080")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	srv := &http.Server{Handler: mux}
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Fatal(err)
 		}
 	}()
@@ -175,6 +183,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 
 	json "github.com/foomo/goencode/json/v1"
@@ -200,16 +209,24 @@ func main() {
 
 	// Responder -- handles incoming requests.
 	responder := gofluxhttp.NewResponder[OrderRequest, OrderResponse](reqCodec, respCodec)
+	ready := make(chan struct{})
 	go func() {
-		_ = responder.Serve(ctx, "orders.create", func(ctx context.Context, req OrderRequest) (OrderResponse, error) {
+		_ = responder.ServeWithReady(ctx, "orders.create", func(ctx context.Context, req OrderRequest) (OrderResponse, error) {
 			return OrderResponse{OrderID: "ord-42", Status: "created"}, nil
-		})
+		}, func() { close(ready) })
 	}()
+	<-ready
 
-	// Mount the responder's mux on an HTTP server.
-	srv := &http.Server{Addr: ":8081", Handler: responder.Mux()}
+	// Mount the responder's mux on an HTTP server. Listen before requesting,
+	// so the first request cannot be refused.
+	ln, err := net.Listen("tcp", ":8081")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	srv := &http.Server{Handler: responder.Mux()}
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Fatal(err)
 		}
 	}()

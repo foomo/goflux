@@ -79,20 +79,20 @@ func NewStream(ctx context.Context, nc *nats.Conn, cfg jetstream.StreamConfig, o
 - **OTel context propagation** -- uses span links (not parent-child) because async messaging is temporally decoupled. The producer's span context is extracted and attached as a link on the consumer span.
 - **Message ID and deduplication** -- if `goflux.WithMessageID` is set on the publish context, the ID is sent as `Nats-Msg-Id`. The stream drops a message whose ID it stored within `StreamConfig.Duplicates` (default 2 minutes); `Publish` returns nil and marks the span with `goflux.message.duplicate`. Create one ID per message and reuse it only for retries. The subscriber exposes the received ID as `msg.ID` and does not put it into the handler context, so messages published from the handler are not deduplicated against the received one. `middleware.ForwardMessageID` forwards it on purpose; `pipe.NewFlatMap` then derives `<id>-<index>` per item.
 
-## Consumer loss and recovery
+## Consumer Loss and Recovery
 
 The consumer can disappear while `Subscribe` is running: it is deleted, or a NATS server with in-memory (or non-persistent) JetStream state restarts empty.
 
 - **Errors are logged.** The subscriber installs a `jetstream.ConsumeErrHandler` that logs consume errors via `slog` (subject, consumer, error): each distinct error once at warn level, repeats at debug level until a message is delivered. Observe errors with `WithConsumeErrHandler(...)`.
 - **A missing consumer is retried.** `Consume` keeps issuing pull requests; each failed cycle is logged (`no heartbeat received`, `no responders available for request`). Once the consumer exists again, delivery resumes on the original `Subscribe` call within about one pull expiry.
-- **Faster default pull expiry.** goflux uses `DefaultPullExpiry` (10s; idle heartbeat 5s) instead of nats.go's 30s, so recovery takes at most about 10s. The cost is three times the idle pull requests and twice the idle heartbeats per subscriber. If a caller `jetstream.PullHeartbeat` is invalid for 10s (more than 5s), nats.go's default expiry is used instead. Tune it with `WithConsumeOpts(jetstream.PullExpiry(...), jetstream.PullHeartbeat(...))`.
+- **Faster default pull expiry.** goflux uses `DefaultPullExpiry` (10s; idle heartbeat 5s) instead of nats.go's 30s, so recovery takes at most about 10s. The cost is three times the idle pull requests and twice the idle heartbeats per subscriber. If a caller's `jetstream.PullHeartbeat` is invalid for a 10s expiry (more than 5s), nats.go's default expiry is used instead. Tune it with `WithConsumeOpts(jetstream.PullExpiry(...), jetstream.PullHeartbeat(...))`.
 - **Consumer deletion restarts consumption.** When the server reports the consumer as deleted while a pull is pending, nats.go stops consumption. `Subscribe` restarts it on the same consumer, so it retries like in the case without a pending pull. An ephemeral consumer cannot be recreated under its name, so `Subscribe` returns an error wrapping `goflux.ErrSubscribe` instead. nats.go reports the deletion only while a pull is pending: if an ephemeral consumer is deleted without one (for example during a connection outage longer than its inactive threshold, or while `Subscribe` waits to retry a rejected pull), `Subscribe` keeps retrying and does not return. Use a durable consumer when consumption must survive this.
 - **Rejected pulls are retried.** When the server rejects a pull request (`jetstream.ErrBadRequest`), `Subscribe` logs an error and restarts consumption after one pull expiry (`DefaultPullExpiry`, or the `jetstream.PullExpiry` passed through `WithConsumeOpts`). It does not return: every replica sends the same requests, so returning would stop all pods at once.
 - **Other stops keep blocking.** If the `*nats.Conn` is closed, or consumption is stopped through `jetstream.StopAfter` or a custom error handler, `Subscribe` keeps blocking until the context is cancelled, like every goflux subscriber. The caller owns the connection: set `nats.ClosedHandler` to detect a connection that gave up reconnecting (with nats.go defaults, after 60 attempts 2s apart).
 
 Something must recreate the stream and consumer after state loss. With [NACK](https://github.com/nats-io/nack), run the controller with `--control-loop`: it re-applies Stream and Consumer resources every `--sync-interval` (default 1m). The default (legacy) mode only acts on resource changes and does not recreate resources lost on the server.
 
-## Provisioning streams and consumers
+## Provisioning Streams and Consumers
 
 In production, provision streams and consumers outside the application, for example with [NACK](https://github.com/nats-io/nack) on Kubernetes or with the `nats` CLI, and look them up in the application:
 
@@ -112,7 +112,7 @@ sub := gofluxjs.NewSubscriber(cons, codec.Decode)
 
 Externally provisioned consumers are durable, so every stop `Subscribe` can see is handled in place: a deleted consumer is picked up again once it is recreated, a rejected pull is retried, a closed connection blocks until the context is cancelled. `Subscribe` never returns on its own, which matters when a returning subscription ends the process: all replicas would stop at once. Only an ephemeral consumer that is deleted makes `Subscribe` return, because nothing but a restart of the process can recreate it.
 
-`NewStream` and `ConsumerConfig` create resources from the application. Use them for local development, tests and single-instance tools. Their ephemeral consumer is deleted by the server after 5s without a subscriber (for example during a connection outage), and that deletion is not reported, so `Subscribe` retries without a consumer until the process restarts.
+`NewStream` creates the stream from the application and `ConsumerConfig` returns a consumer config to create one with. Use them for local development, tests and single-instance tools. Their ephemeral consumer is deleted by the server after 5s without a subscriber (for example during a connection outage), and that deletion is not reported, so `Subscribe` retries without a consumer until the process restarts.
 
 ## Subscriber with Auto-Ack
 
@@ -174,12 +174,15 @@ func main() {
 
 	// Subscribe with auto-ack (default).
 	sub := gofluxjs.NewSubscriber[Event](cons, codec.Decode)
+	received := make(chan struct{})
 	go func() {
 		_ = sub.Subscribe(ctx, "events.created", func(ctx context.Context, msg goflux.Message[Event]) error {
 			fmt.Printf("received: %s %s\n", msg.Payload.ID, msg.Payload.Name)
+			close(received)
 			return nil // auto-acked
 		})
 	}()
+	<-received
 }
 ```
 
@@ -206,7 +209,7 @@ go func() {
 
 ## Pull Consumer with Subscriber
 
-Use `WithManualAck()` combined with middleware for ack control. `AckPolicy: jetstream.AckExplicitPolicy` is the nats.go default and is shown for clarity:
+Use `WithManualAck()` and ack from the handler, here with a `RetryPolicy` deciding between nak and term. `AckPolicy: jetstream.AckExplicitPolicy` is the nats.go default and is shown for clarity:
 
 ```go
 cons, _ := js.CreateOrUpdateConsumer(ctx, "EVENTS", jetstream.ConsumerConfig{

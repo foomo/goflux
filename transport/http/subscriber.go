@@ -93,7 +93,8 @@ func (s *Subscriber[T]) Mux() *http.ServeMux {
 
 // Subscribe registers handler for POST {basePath}/{subject} on the mux.
 // Multiple subjects can be registered before the server starts.
-// ctx is used as the base context for all handler invocations.
+// ctx only controls how long Subscribe blocks; handlers run on the request
+// context.
 //
 // Responses: 204 on success, 400 on decode failure, 405 on wrong method,
 // 413 if body exceeds max size, 500 if the handler returns an error.
@@ -162,7 +163,6 @@ func (s *Subscriber[T]) Handler(subject string, handler goflux.Handler[T]) http.
 		err = s.tel.RecordProcess(msgCtx, subject, system, func(hCtx context.Context) error {
 			trace.SpanFromContext(hCtx).SetAttributes(
 				semconv.MessagingMessageBodySize(len(body)),
-				semconv.MessagingOperationTypeProcess,
 			)
 
 			return handler(hCtx, msg)

@@ -76,7 +76,6 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 			sp := trace.SpanFromContext(ctx)
 			sp.SetAttributes(
 				semconv.MessagingMessageBodySize(len(msg.Data)),
-				semconv.MessagingOperationTypeProcess,
 			)
 
 			if s.queueGroup != "" {

@@ -1,6 +1,6 @@
 # Headers
 
-`goflux.Header` carries metadata alongside a message's payload. It follows `http.Header` semantics: keys are case-sensitive strings, values are string slices.
+`goflux.Header` carries metadata alongside a message's payload. Like `nats.Header`, keys are case-sensitive strings stored as given, values are string slices.
 
 ## The Header Type
 

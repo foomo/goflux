@@ -168,11 +168,14 @@ func applyMiddleware[T any](handler goflux.Handler[T], mws []goflux.Middleware[T
 	return goflux.Chain(mws...)(handler)
 }
 
-// observeDeadLetter calls the dead-letter observer (if set) and adds a span event.
+// observeDeadLetter calls the dead-letter observer, if set, and adds a span
+// event for it. Without an observer it does nothing.
 func observeDeadLetter[T any](span trace.Span, dl DeadLetterFunc[T], ctx context.Context, msg goflux.Message[T], err error) {
-	if dl != nil {
-		dl(ctx, msg, err)
+	if dl == nil {
+		return
 	}
+
+	dl(ctx, msg, err)
 
 	span.AddEvent("pipe.dead_letter", trace.WithAttributes(
 		attribute.String("pipe.error", err.Error()),

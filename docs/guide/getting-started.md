@@ -137,8 +137,10 @@ func main() {
 	sub := gofluxnats.NewSubscriber(conn, codec.Decode)
 
 	// Same handler as before -- no transport-specific code.
+	received := make(chan struct{})
 	handler := func(ctx context.Context, msg goflux.Message[OrderEvent]) error {
 		fmt.Printf("received: %s %s\n", msg.Payload.OrderID, msg.Payload.Status)
+		close(received)
 		return nil
 	}
 
@@ -151,6 +153,7 @@ func main() {
 	<-ready
 
 	_ = pub.Publish(ctx, "orders", OrderEvent{OrderID: "ORD-42", Status: "confirmed"})
+	<-received
 }
 ```
 
@@ -158,7 +161,7 @@ func main() {
 
 See [Subscriber Readiness](./core-concepts.md#subscriber-readiness) for why this matters and what the guarantee covers.
 
-Network transports take an `goencode.Encoder[T, []byte]` for publishers and a `goencode.Decoder[T, []byte]` for subscribers. A `goencode.Codec[T, []byte]` provides both as `.Encode` and `.Decode` method values. Encoders and decoders are function types, composable via `goencode.PipeEncoder` / `goencode.PipeDecoder`. The `goencode` library provides codecs for JSON, Protocol Buffers, and other formats.
+Network transports take a `goencode.Encoder[T, []byte]` for publishers and a `goencode.Decoder[T, []byte]` for subscribers. A `goencode.Codec[T, []byte]` provides both as `.Encode` and `.Decode` method values. Encoders and decoders are function types, composable via `goencode.PipeEncoder` / `goencode.PipeDecoder`. The `goencode` library provides codecs for JSON, Protocol Buffers, and other formats.
 
 ## Other Transports
 

@@ -27,10 +27,10 @@ msg := goflux.NewMessage("orders.created", OrderEvent{ID: "42", Total: 99.95})
 
 // With headers:
 h := goflux.Header{"X-Tenant": {"acme"}}
-msg := goflux.NewMessageWithHeader("orders.created", event, h)
+msg = goflux.NewMessageWithHeader("orders.created", event, h)
 ```
 
-Messages expose acknowledgment methods -- `Ack()`, `Nak()`, `NakWithDelay(d)`, and `Term()`. These are no-ops on transports that do not support acknowledgments (channels, NATS core). See [Acker](#acker) below.
+Messages expose acknowledgment methods -- `Ack()`, `Nak()`, `NakWithDelay(d)`, and `Term()`. These are no-ops on transports that do not support acknowledgments (channels, NATS core, HTTP). See [Acker](#acker) below.
 
 ## Handler[T]
 
@@ -192,7 +192,7 @@ requester := gofluxnats.NewRequester[GetOrderReq, GetOrderResp](conn, reqCodec, 
 resp, err := requester.Request(ctx, "orders.get", GetOrderReq{OrderID: "42"})
 ```
 
-The NATS `Responder` has the same readiness gap as `Subscribe` -- a request issued before the responder's subscription reaches the server is dropped, and the caller sees only a timeout. Use `ServeWithReady` when the first request is sequenced after `Serve` starts:
+The NATS `Responder` has the same readiness gap as `Subscribe` -- a request issued before the responder's subscription reaches the server is dropped, and the caller sees only a timeout. The HTTP `Responder` answers such a request with 404. Use `ServeWithReady` when the first request is sequenced after `Serve` starts:
 
 ```go
 ready := make(chan struct{})
@@ -208,7 +208,7 @@ resp, err := requester.Request(ctx, "orders.get", GetOrderReq{OrderID: "42"})
 
 ## Header
 
-`Header` carries message metadata -- trace context, message IDs, custom key-value pairs. Like `nats.Header`, keys are case-sensitive and stored as given; values are string slices.
+`Header` carries message metadata -- trace context and custom key-value pairs. The message ID is not a header; it lives in `Message.ID`. Like `nats.Header`, keys are case-sensitive and stored as given; values are string slices.
 
 ```go
 type Header map[string][]string
@@ -226,7 +226,7 @@ h.Del("X-Tag")
 copy := h.Clone() // deep copy
 ```
 
-Transports propagate headers automatically. NATS maps them to NATS headers; HTTP maps them to HTTP headers.
+Transports propagate headers automatically. NATS maps them to NATS headers; HTTP sends each key as an `X-Goflux-<key>` header and strips the prefix on receive.
 
 ## Acker
 
