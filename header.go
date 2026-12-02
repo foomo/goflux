@@ -1,7 +1,8 @@
 package goflux
 
-// Header carries message metadata (trace context, message ID, custom KV).
-// Keys are case-sensitive, values are slices — matching http.Header semantics.
+// Header carries custom message metadata. Trace context and the message ID
+// travel separately (see [Message.ID]), never in Header.
+// Keys are case-sensitive and stored as given, like nats.Header. Values are slices.
 type Header map[string][]string
 
 // Get returns the first value for the given key, or "" if not present.

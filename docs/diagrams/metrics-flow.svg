@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 200" width="960" height="200" role="img" aria-label="The publisher records messaging.client.sent.messages and messaging.client.operation.duration around each publish; the subscriber records messaging.client.consumed.messages and messaging.process.duration around each handler call; RetryAck records goflux.processor.ack.outcome">
+<style>
+text{font:600 14px ui-monospace,SFMono-Regular,Menlo,monospace;text-anchor:middle;dominant-baseline:central;fill:#303446}
+.op{fill:#c6d0f5}
+.sub{font:500 12px ui-monospace,SFMono-Regular,Menlo,monospace;fill:#a5adce}
+.lbl{font:500 13px ui-sans-serif,system-ui,sans-serif;fill:#838ba7}
+.s{text-anchor:start}.e{text-anchor:end}
+.in{fill:#8caaee}.mid{fill:#ca9ee6}.out{fill:#a6d189}.err{fill:#e78284}
+.box{fill:#414559;stroke:#838ba7;stroke-width:1.5}
+.wire{stroke:#838ba7;stroke-width:1.5;stroke-dasharray:4 4;fill:none}
+.zone{fill:none;stroke:#626880;stroke-width:1.5;stroke-dasharray:8 5}
+@media (prefers-reduced-motion:reduce){g{animation:none!important}.k{opacity:1}.h{opacity:0}}
+</style>
+<style>
+</style>
+<path class="wire" d="M160.0 55.0L240.0 55.0"/><path class="wire" d="M380.0 55.0L460.0 55.0"/><path class="wire" d="M600.0 55.0L740.0 55.0"/><path class="wire" d="M90.0 80.0L90.0 105.0"/><text class="lbl s" x="20.0" y="125.0">per publish</text><text class="sub s" x="20.0" y="150.0">messaging.client.sent.messages</text><text class="sub s" x="20.0" y="172.0">messaging.client.operation.duration</text><path class="wire" d="M530.0 80.0L530.0 105.0"/><text class="lbl s" x="460.0" y="125.0">per handler call</text><text class="sub s" x="460.0" y="150.0">messaging.client.consumed.messages</text><text class="sub s" x="460.0" y="172.0">messaging.process.duration</text><path class="wire" d="M810.0 80.0L810.0 105.0"/><text class="lbl s" x="740.0" y="125.0">per ack</text><text class="sub s" x="740.0" y="150.0">goflux.processor.ack.outcome</text><rect class="box" x="20.0" y="30.0" width="140.0" height="50.0" rx="10"/><text class="op" x="90.0" y="46.0">Publisher</text><text class="sub" x="90.0" y="65.0">send span</text><rect class="box" x="240.0" y="30.0" width="140.0" height="50.0" rx="10"/><text class="op" x="310.0" y="46.0">Transport</text><text class="sub" x="310.0" y="65.0">orders.created</text><rect class="box" x="460.0" y="30.0" width="140.0" height="50.0" rx="10"/><text class="op" x="530.0" y="46.0">Handler</text><text class="sub" x="530.0" y="65.0">process span</text><rect class="box" x="740.0" y="30.0" width="140.0" height="50.0" rx="10"/><text class="op" x="810.0" y="46.0">RetryAck</text><text class="sub" x="810.0" y="65.0">ack · nak · term</text>
+</svg>

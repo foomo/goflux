@@ -10,7 +10,11 @@ When multiple subscribers join the same queue group on the same subject, NATS di
 
 Use `gofluxnats.WithQueueGroup` to join a named queue group:
 
-```go
+::: code-group
+
+<div class="vp-block active" data-title="Diagram"><img src="../../diagrams/queue-groups.svg" alt="Workers A and B share the queue group workers and split t1 to t4; Audit has no queue group and gets every message"></div>
+
+```go [Code]
 package main
 
 import (
@@ -68,6 +72,8 @@ func main() {
 }
 ```
 
+:::
+
 ## Multiple Instances
 
 In a typical deployment, each service instance creates one subscriber with the same queue group name. NATS handles the distribution across all connected instances automatically:
@@ -84,10 +90,10 @@ _ = sub.Subscribe(ctx, "orders.>", handler)
 
 ## Scope
 
-Queue groups are a transport-level concept, not a core goflux abstraction. The `WithQueueGroup` option is specific to the NATS transport package. Other transports achieve competing-consumer behavior through their own mechanisms (e.g., JetStream consumer groups are configured at the `jetstream.ConsumerConfig` level, not via goflux options).
+Queue groups are a transport-level concept, not a core goflux abstraction. The `WithQueueGroup` option is specific to the NATS transport package. Other transports achieve competing-consumer behavior through their own mechanisms (e.g., JetStream instances share one durable consumer; `gofluxjs.ConsumerConfig` builds its config).
 
 ## When to Use
 
 - **Horizontal scaling** -- distribute work across N instances of the same service.
-- **Load balancing** -- NATS distributes messages evenly across group members.
+- **Load balancing** -- NATS delivers each message to a randomly chosen group member, which spreads load roughly evenly.
 - **Preventing duplicate processing** -- each message is handled by exactly one consumer in the group.

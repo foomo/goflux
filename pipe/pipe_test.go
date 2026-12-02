@@ -14,6 +14,8 @@ import (
 	"github.com/foomo/gofuncy"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 type Event struct {
@@ -68,13 +70,11 @@ func TestNew(t *testing.T) {
 
 	srcBus := channel.NewBus[Event]()
 	srcPub := channel.NewPublisher(srcBus)
-	srcSub, err := channel.NewSubscriber(srcBus, 1)
-	require.NoError(t, err)
+	srcSub := channel.NewSubscriber(srcBus, 1)
 
 	dstBus := channel.NewBus[Event]()
 	dstPub := channel.NewPublisher(dstBus)
-	dstSub, err := channel.NewSubscriber(dstBus, 1)
-	require.NoError(t, err)
+	dstSub := channel.NewSubscriber(dstBus, 1)
 
 	dstCh := make(chan goflux.Message[Event], 1)
 
@@ -107,13 +107,11 @@ func TestNew_filterRejectsReturnsNil(t *testing.T) {
 
 	srcBus := channel.NewBus[Event]()
 	srcPub := channel.NewPublisher(srcBus)
-	srcSub, err := channel.NewSubscriber(srcBus, 1)
-	require.NoError(t, err)
+	srcSub := channel.NewSubscriber(srcBus, 1)
 
 	dstBus := channel.NewBus[Event]()
 	dstPub := channel.NewPublisher(dstBus)
-	dstSub, err := channel.NewSubscriber(dstBus, 1)
-	require.NoError(t, err)
+	dstSub := channel.NewSubscriber(dstBus, 1)
 
 	dstCh := make(chan goflux.Message[Event], 1)
 
@@ -180,13 +178,11 @@ func TestNew_withMiddleware(t *testing.T) {
 
 	srcBus := channel.NewBus[Event]()
 	srcPub := channel.NewPublisher(srcBus)
-	srcSub, err := channel.NewSubscriber(srcBus, 1)
-	require.NoError(t, err)
+	srcSub := channel.NewSubscriber(srcBus, 1)
 
 	dstBus := channel.NewBus[Event]()
 	dstPub := channel.NewPublisher(dstBus)
-	dstSub, err := channel.NewSubscriber(dstBus, 1)
-	require.NoError(t, err)
+	dstSub := channel.NewSubscriber(dstBus, 1)
 
 	dstCh := make(chan goflux.Message[Event], 1)
 
@@ -235,13 +231,11 @@ func TestNewMap(t *testing.T) {
 
 	srcBus := channel.NewBus[Event]()
 	srcPub := channel.NewPublisher(srcBus)
-	srcSub, err := channel.NewSubscriber(srcBus, 1)
-	require.NoError(t, err)
+	srcSub := channel.NewSubscriber(srcBus, 1)
 
 	dstBus := channel.NewBus[Summary]()
 	dstPub := channel.NewPublisher(dstBus)
-	dstSub, err := channel.NewSubscriber(dstBus, 1)
-	require.NoError(t, err)
+	dstSub := channel.NewSubscriber(dstBus, 1)
 
 	dstCh := make(chan goflux.Message[Summary], 1)
 
@@ -306,13 +300,11 @@ func TestNewFlatMap(t *testing.T) {
 
 	srcBus := channel.NewBus[Order]()
 	srcPub := channel.NewPublisher(srcBus)
-	srcSub, err := channel.NewSubscriber(srcBus, 1)
-	require.NoError(t, err)
+	srcSub := channel.NewSubscriber(srcBus, 1)
 
 	dstBus := channel.NewBus[LineItem]()
 	dstPub := channel.NewPublisher(dstBus)
-	dstSub, err := channel.NewSubscriber(dstBus, 1)
-	require.NoError(t, err)
+	dstSub := channel.NewSubscriber(dstBus, 1)
 
 	dstCh := make(chan goflux.Message[LineItem], 4)
 
@@ -357,6 +349,46 @@ func TestNewFlatMap(t *testing.T) {
 	assert.Equal(t, "widget", received[0].Item)
 	assert.Equal(t, "gadget", received[1].Item)
 	assert.Equal(t, "order-1", received[0].OrderID)
+}
+
+// TestNewFlatMap_derivesItemMessageIDs asserts that a message ID in the
+// publish context yields one ID per item, so a deduplicating transport stores
+// every item.
+func TestNewFlatMap_derivesItemMessageIDs(t *testing.T) {
+	ctx := t.Context()
+
+	dstBus := channel.NewBus[LineItem]()
+	dstPub := channel.NewPublisher(dstBus)
+	dstSub := channel.NewSubscriber(dstBus, 1)
+
+	dstCh := make(chan goflux.Message[LineItem], 2)
+
+	gofuncy.StartWithReady(ctx, func(ctx context.Context, ready gofuncy.ReadyFunc) error {
+		return goflux.SubscribeWithReady(ctx, dstSub, "orders", func(_ context.Context, msg goflux.Message[LineItem]) error {
+			dstCh <- msg
+
+			return nil
+		}, ready)
+	}, gofuncy.WithName("dst-subscriber"))
+
+	handler := pipe.NewFlatMap[Order, LineItem](dstPub, func(_ context.Context, msg goflux.Message[Order]) ([]LineItem, error) {
+		return []LineItem{{Item: "widget"}, {Item: "gadget"}}, nil
+	})
+
+	require.NoError(t, handler(goflux.WithMessageID(ctx, "m1"), goflux.NewMessage("orders", Order{ID: "order-1"})))
+
+	var ids []string
+
+	for range 2 {
+		select {
+		case msg := <-dstCh:
+			ids = append(ids, msg.ID)
+		case <-time.After(time.Second):
+			t.Fatal("timeout waiting for message")
+		}
+	}
+
+	assert.Equal(t, []string{"m1-0", "m1-1"}, ids)
 }
 
 func TestNewFlatMap_flatMapErrorReturnsToTransport(t *testing.T) {
@@ -420,18 +452,12 @@ func ExampleNew() {
 	srcBus := channel.NewBus[Event]()
 	srcPub := channel.NewPublisher(srcBus)
 
-	srcSub, err := channel.NewSubscriber(srcBus, 1)
-	if err != nil {
-		panic(err)
-	}
+	srcSub := channel.NewSubscriber(srcBus, 1)
 
 	dstBus := channel.NewBus[Event]()
 	dstPub := channel.NewPublisher(dstBus)
 
-	dstSub, err := channel.NewSubscriber(dstBus, 1)
-	if err != nil {
-		panic(err)
-	}
+	dstSub := channel.NewSubscriber(dstBus, 1)
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -462,18 +488,12 @@ func ExampleNewMap() {
 	srcBus := channel.NewBus[Event]()
 	srcPub := channel.NewPublisher(srcBus)
 
-	srcSub, err := channel.NewSubscriber(srcBus, 1)
-	if err != nil {
-		panic(err)
-	}
+	srcSub := channel.NewSubscriber(srcBus, 1)
 
 	dstBus := channel.NewBus[Summary]()
 	dstPub := channel.NewPublisher(dstBus)
 
-	dstSub, err := channel.NewSubscriber(dstBus, 1)
-	if err != nil {
-		panic(err)
-	}
+	dstSub := channel.NewSubscriber(dstBus, 1)
 
 	mapFn := func(_ context.Context, msg goflux.Message[Event]) (Summary, error) {
 		return Summary{Label: msg.Payload.Name}, nil
@@ -506,18 +526,12 @@ func ExampleNewFlatMap() {
 	srcBus := channel.NewBus[Order]()
 	srcPub := channel.NewPublisher(srcBus)
 
-	srcSub, err := channel.NewSubscriber(srcBus, 1)
-	if err != nil {
-		panic(err)
-	}
+	srcSub := channel.NewSubscriber(srcBus, 1)
 
 	dstBus := channel.NewBus[LineItem]()
 	dstPub := channel.NewPublisher(dstBus)
 
-	dstSub, err := channel.NewSubscriber(dstBus, 1)
-	if err != nil {
-		panic(err)
-	}
+	dstSub := channel.NewSubscriber(dstBus, 1)
 
 	flatMapFn := func(_ context.Context, msg goflux.Message[Order]) ([]LineItem, error) {
 		items := make([]LineItem, len(msg.Payload.Items))
@@ -555,4 +569,33 @@ func ExampleNewFlatMap() {
 	// Output:
 	// o1 widget
 	// o1 gadget
+}
+
+// TestNew_deadLetterEventOnlyWithObserver asserts that the pipe.dead_letter
+// span event is added only when a dead-letter observer is set.
+func TestNew_deadLetterEventOnlyWithObserver(t *testing.T) {
+	badPub := &failPublisher[Event]{err: errors.New("publish failed")}
+	observer := func(context.Context, goflux.Message[Event], error) {}
+
+	for name, opts := range map[string][]pipe.Option[Event]{
+		"without observer": nil,
+		"with observer":    {pipe.WithDeadLetter(observer)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			exporter := tracetest.NewInMemoryExporter()
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+
+			ctx, span := tp.Tracer("test").Start(context.Background(), "process")
+			_ = pipe.New[Event](badPub, opts...)(ctx, goflux.NewMessage("events", Event{ID: "1"}))
+
+			span.End()
+
+			var got bool
+			for _, e := range exporter.GetSpans()[0].Events {
+				got = got || e.Name == "pipe.dead_letter"
+			}
+
+			assert.Equal(t, opts != nil, got)
+		})
+	}
 }

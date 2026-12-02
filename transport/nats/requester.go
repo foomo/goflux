@@ -52,7 +52,6 @@ func (r *Requester[Req, Resp]) Request(ctx context.Context, subject string, req 
 
 		sp.SetAttributes(
 			semconv.MessagingMessageBodySize(len(b)),
-			semconv.MessagingOperationTypeSend,
 		)
 
 		msg := nats.NewMsg(subject)
@@ -62,7 +61,7 @@ func (r *Requester[Req, Resp]) Request(ctx context.Context, subject string, req 
 		r.tel.InjectContext(ctx, natsHeaderCarrier{Headers: msg.Header})
 
 		if id := goflux.MessageID(ctx); id != "" {
-			msg.Header.Set(goflux.MessageIDHeader, id)
+			msg.Header.Set(nats.MsgIdHdr, id)
 		}
 
 		reply, reqErr := r.conn.RequestMsgWithContext(ctx, msg)

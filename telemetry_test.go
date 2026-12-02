@@ -160,6 +160,22 @@ func TestRecordProcess_WithSpanLink(t *testing.T) {
 	assert.Equal(t, remoteSpanCtx.SpanID(), spans[0].Links[0].SpanContext.SpanID())
 }
 
+// TestRecordProcess_WithProcessMessageID asserts that the consumer span records
+// the received message ID from the option, not the outgoing ID in ctx.
+func TestRecordProcess_WithProcessMessageID(t *testing.T) {
+	tel, spanExporter, _ := setupTelemetry(t)
+	ctx := goflux.WithMessageID(context.Background(), "outgoing")
+
+	err := tel.RecordProcess(ctx, "orders.created", "test", func(ctx context.Context) error {
+		return nil
+	}, goflux.WithProcessMessageID("received"))
+	require.NoError(t, err)
+
+	spans := spanExporter.GetSpans()
+	require.Len(t, spans, 1)
+	assert.Contains(t, spans[0].Attributes, attribute.String("messaging.message.id", "received"))
+}
+
 func TestRecordAckOutcome(t *testing.T) {
 	tel, _, metricReader := setupTelemetry(t)
 	ctx := context.Background()
@@ -425,4 +441,24 @@ func TestNewNoopTelemetry_SafeToUse(t *testing.T) {
 	require.NoError(t, err)
 
 	tel.RecordAckOutcome(ctx, "ack", "test", nil)
+}
+
+// TestRecord_OperationType asserts that every Record* span carries
+// messaging.operation.type, so transports need not set it themselves.
+func TestRecord_OperationType(t *testing.T) {
+	tel, spanExporter, _ := setupTelemetry(t)
+	ctx := context.Background()
+	noop := func(context.Context) error { return nil }
+
+	require.NoError(t, tel.RecordPublish(ctx, "s", "test", noop))
+	require.NoError(t, tel.RecordProcess(ctx, "s", "test", noop))
+	require.NoError(t, tel.RecordFetch(ctx, "s", "test", 1, noop))
+	require.NoError(t, tel.RecordRequest(ctx, "s", "test", noop))
+
+	spans := spanExporter.GetSpans()
+	require.Len(t, spans, 4)
+
+	for i, want := range []string{"send", "process", "receive", "send"} {
+		assert.Contains(t, spans[i].Attributes, attribute.String("messaging.operation.type", want), spans[i].Name)
+	}
 }

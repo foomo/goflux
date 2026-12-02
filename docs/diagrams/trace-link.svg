@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 240" width="800" height="240" role="img" aria-label="Two traces: in the checkout trace, POST /checkout contains the producer span send orders.created; in the fulfilment trace, the root consumer span process orders.created contains send shipments.requested and links back to the producer span">
+<style>
+text{font:600 14px ui-monospace,SFMono-Regular,Menlo,monospace;text-anchor:middle;dominant-baseline:central;fill:#303446}
+.op{fill:#c6d0f5}
+.sub{font:500 12px ui-monospace,SFMono-Regular,Menlo,monospace;fill:#a5adce}
+.lbl{font:500 13px ui-sans-serif,system-ui,sans-serif;fill:#838ba7}
+.s{text-anchor:start}.e{text-anchor:end}
+.in{fill:#8caaee}.mid{fill:#ca9ee6}.out{fill:#a6d189}.err{fill:#e78284}
+.box{fill:#414559;stroke:#838ba7;stroke-width:1.5}
+.wire{stroke:#838ba7;stroke-width:1.5;stroke-dasharray:4 4;fill:none}
+.zone{fill:none;stroke:#626880;stroke-width:1.5;stroke-dasharray:8 5}
+@media (prefers-reduced-motion:reduce){g{animation:none!important}.k{opacity:1}.h{opacity:0}}
+</style>
+<style>
+</style>
+<text class="lbl s" x="20.0" y="22.0">checkout · trace 4bf92f…</text><text class="sub s" x="20.0" y="50.0">POST /checkout</text><rect class="box" x="310.0" y="41.0" width="189.0" height="18" rx="4"/><text class="lbl s" x="507.0" y="50.0">server</text><text class="sub s" x="38.0" y="80.0">send orders.created</text><rect class="in" x="352.0" y="71.0" width="42.0" height="18" rx="4"/><text class="lbl s" x="402.0" y="80.0">producer</text><text class="lbl s" x="20.0" y="122.0">fulfilment · trace 9a1c3e…</text><text class="sub s" x="20.0" y="150.0">process orders.created</text><rect class="out" x="444.4" y="141.0" width="243.6" height="18" rx="4"/><text class="lbl s" x="696.0" y="150.0">consumer</text><text class="sub s" x="38.0" y="180.0">send shipments.requested</text><rect class="in" x="541.0" y="171.0" width="46.2" height="18" rx="4"/><text class="lbl s" x="595.2" y="180.0">producer</text><path class="wire" d="M310.0 210.0L730.0 210.0"/><text class="lbl e" x="730.0" y="226.0">time</text><path class="wire" d="M373.0 89.0L373.0 118.0L454.4 118.0L454.4 141.0"/><text class="lbl s" x="462.4" y="112.0">span link</text>
+</svg>

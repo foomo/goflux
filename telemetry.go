@@ -198,6 +198,7 @@ func (t *Telemetry) RecordPublish(ctx context.Context, subject string, system se
 	attrs := append([]attribute.KeyValue{
 		msgsemconv.MessagingSystemKey.String(string(system)),
 		msgsemconv.MessagingOperationName(opName),
+		msgsemconv.MessagingOperationTypeSend,
 	}, t.destinationSpanAttrs(subject)...)
 	if id := MessageID(ctx); id != "" {
 		attrs = append(attrs, msgsemconv.MessagingMessageID(id))
@@ -236,6 +237,15 @@ type ProcessOption func(*processConfig)
 
 type processConfig struct {
 	linkedSpanCtx trace.SpanContext
+	messageID     string
+}
+
+// WithProcessMessageID sets the received message ID, recorded as the
+// messaging.message.id attribute of the consumer span. Transports pass the ID
+// of the received message here instead of putting it into the handler
+// context, so messages published from the handler do not inherit it.
+func WithProcessMessageID(id string) ProcessOption {
+	return func(c *processConfig) { c.messageID = id }
 }
 
 // WithRemoteSpanContext attaches the given span context as a span link instead
@@ -260,9 +270,10 @@ func (t *Telemetry) RecordProcess(ctx context.Context, subject string, system se
 	attrs := append([]attribute.KeyValue{
 		msgsemconv.MessagingSystemKey.String(string(system)),
 		msgsemconv.MessagingOperationName(opName),
+		msgsemconv.MessagingOperationTypeProcess,
 	}, t.destinationSpanAttrs(subject)...)
-	if id := MessageID(ctx); id != "" {
-		attrs = append(attrs, msgsemconv.MessagingMessageID(id))
+	if cfg.messageID != "" {
+		attrs = append(attrs, msgsemconv.MessagingMessageID(cfg.messageID))
 	}
 
 	startOpts := []trace.SpanStartOption{
@@ -305,11 +316,9 @@ func (t *Telemetry) RecordFetch(ctx context.Context, subject string, system semc
 	attrs := append([]attribute.KeyValue{
 		msgsemconv.MessagingSystemKey.String(string(system)),
 		msgsemconv.MessagingOperationName(opName),
+		msgsemconv.MessagingOperationTypeReceive,
 		attribute.Int("messaging.batch.message_count", count),
 	}, t.destinationSpanAttrs(subject)...)
-	if id := MessageID(ctx); id != "" {
-		attrs = append(attrs, msgsemconv.MessagingMessageID(id))
-	}
 
 	ctx, span := t.tracer.Start(ctx, t.spanName(opName, subject),
 		trace.WithSpanKind(trace.SpanKindConsumer),
@@ -346,6 +355,7 @@ func (t *Telemetry) RecordRequest(ctx context.Context, subject string, system se
 	attrs := append([]attribute.KeyValue{
 		msgsemconv.MessagingSystemKey.String(string(system)),
 		msgsemconv.MessagingOperationName(opName),
+		msgsemconv.MessagingOperationTypeSend,
 	}, t.destinationSpanAttrs(subject)...)
 	if id := MessageID(ctx); id != "" {
 		attrs = append(attrs, msgsemconv.MessagingMessageID(id))
@@ -377,14 +387,6 @@ func (t *Telemetry) RecordRequest(ctx context.Context, subject string, system se
 	recordSpanResult(span, err)
 
 	return err
-}
-
-// RegisterLag registers the goflux.consumer.lag observable gauge.
-// Uses the meter provider that was passed to [NewTelemetry].
-func (t *Telemetry) RegisterLag(subject string, lagFn func() int64) (metric.Int64ObservableGauge, error) {
-	lag, err := gofluxconv.NewConsumerLag(t.mp.Meter(instrName), subject, lagFn)
-
-	return lag.Inst(), err
 }
 
 // RecordAckOutcome records an acknowledgment outcome (ack, nak, nak_with_delay,

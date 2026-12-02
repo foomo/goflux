@@ -50,9 +50,25 @@ func NewResponder[Req, Resp any](
 	}
 }
 
-// Serve registers the handler for POST {basePath}/{nats}. The call blocks
-// until ctx is cancelled.
+// Serve registers the handler for POST {basePath}/{subject}. The call blocks
+// until ctx is cancelled. Use [Responder.ServeWithReady] to sequence the first
+// request after registration.
 func (r *Responder[Req, Resp]) Serve(ctx context.Context, subject string, handler goflux.RequestHandler[Req, Resp]) error {
+	return r.ServeWithReady(ctx, subject, handler, func() {})
+}
+
+// ServeWithReady behaves like [Responder.Serve] but invokes ready once the
+// route is registered on the mux, then blocks until ctx is cancelled.
+//
+// ready reports mux registration only. This Responder does not own a listener,
+// so it cannot report that the HTTP server is accepting connections — callers
+// that need that must synchronize on their own server startup as well.
+func (r *Responder[Req, Resp]) ServeWithReady(
+	ctx context.Context,
+	subject string,
+	handler goflux.RequestHandler[Req, Resp],
+	ready func(),
+) error {
 	r.mux.HandleFunc(r.basePath+"/"+subject, func(w http.ResponseWriter, httpReq *http.Request) {
 		if httpReq.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -83,15 +99,10 @@ func (r *Responder[Req, Resp]) Serve(ctx context.Context, subject string, handle
 
 		msgCtx := r.tel.ExtractContext(httpReq.Context(), propagation.HeaderCarrier(httpReq.Header))
 
-		if id := httpReq.Header.Get(goflux.MessageIDHeader); id != "" {
-			msgCtx = goflux.WithMessageID(msgCtx, id)
-		}
-
 		_ = r.tel.RecordProcess(msgCtx, subject, system, func(ctx context.Context) error {
 			sp := trace.SpanFromContext(ctx)
 			sp.SetAttributes(
 				semconv.MessagingMessageBodySize(len(body)),
-				semconv.MessagingOperationTypeProcess,
 			)
 
 			resp, hErr := handler(ctx, req)
@@ -118,8 +129,10 @@ func (r *Responder[Req, Resp]) Serve(ctx context.Context, subject string, handle
 			_, _ = w.Write(respBody)
 
 			return nil
-		})
+		}, goflux.WithProcessMessageID(httpReq.Header.Get(goflux.MessageIDHeader)))
 	})
+
+	ready()
 
 	<-ctx.Done()
 

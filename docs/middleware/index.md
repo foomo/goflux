@@ -23,7 +23,7 @@ func Chain[T any](mws ...Middleware[T]) Middleware[T]
 ## Built-in Middleware
 
 ::: tip Stream Processing
-For stream-processing operators like concurrency limiting, deduplication, throttling, skip/take, and peek, use [goflow](https://github.com/foomo/goflow) via `ToStream`. See [Pipeline Operators](/pipeline/) for the bridge functions.
+For stream-processing operators like concurrency limiting, deduplication, throttling, skip/take, and peek, use [goflow](https://github.com/foomo/goflow) via `bridge.ToStream`. See [Pipeline Operators](/pipeline/) for the bridge functions.
 :::
 
 ### AutoAck
@@ -37,6 +37,42 @@ Acknowledges messages automatically based on the handler result: `nil` error tri
 ```go
 autoAcked := middleware.AutoAck[Event]()(handler)
 ```
+
+### RetryAck
+
+```go
+func RetryAck[T any](policy RetryPolicy, opts ...RetryAckOption) Middleware[T]
+
+type RetryPolicy func(err error, delivery goflux.Delivery) RetryDecision
+```
+
+Acknowledges messages based on the handler result and a `RetryPolicy`. A `nil` error triggers `Ack()`. On a non-nil error, the policy returns a `RetryDecision` whose `Action` selects the call:
+
+| Action | Call |
+|--------|------|
+| `RetryNak` | `Nak()` -- immediate redelivery |
+| `RetryNakWithDelay` | `NakWithDelay(decision.Delay)` |
+| `RetryTerm` | `Term()` -- no further redelivery |
+
+The policy receives `msg.Delivery()`, which is the zero value when the transport does not report delivery metadata. Messages without an acker are passed through as-is.
+
+Two policies are built in. Both terminate errors marked with `goflux.ErrNonRetryable`:
+
+- `NewRetryPolicy(delay)` -- naks every other error with a fixed delay.
+- `NewBackoffRetryPolicy(initial, maxDelay, opts...)` -- naks with `initial * factor^(NumDelivered-1)`, capped at `maxDelay`. `WithBackoffFactor(f)` sets the factor (default 2). `BackoffRetryPolicyWithMaxDeliveries(n)` terminates the message after `n` deliveries.
+
+```go
+handler := goflux.Chain[Event](
+	middleware.RetryAck[Event](
+		middleware.NewBackoffRetryPolicy(time.Second, 5*time.Minute,
+			middleware.BackoffRetryPolicyWithMaxDeliveries(10),
+		),
+		middleware.RetryAckWithTelemetry(tel),
+	),
+)(handler)
+```
+
+Each outcome is recorded as the `goflux.ack.action` span attribute and the `goflux.processor.ack.outcome` metric. Pass the transport's `Telemetry` with `RetryAckWithTelemetry` so its destination template also bounds the metric's cardinality. On JetStream, create the subscriber with `WithManualAck()`; see [Pull Consumer](/guide/patterns/pull-consumer).
 
 ### KeepAlive
 
@@ -55,26 +91,13 @@ handler := goflux.Chain[Event](
 
 `NewBackoffRetryPolicy` grows the nak delay with `msg.Delivery().NumDelivered`; see [Pull Consumer](/guide/patterns/pull-consumer).
 
-### InjectMessageID
-
-```go
-func InjectMessageID[T any]() Middleware[T]
-```
-
-Reads the message ID from the message's header (`X-Message-ID`) and injects it into the context via `WithMessageID`. Push-based transports do this automatically — this middleware is for handler chains that bypass built-in injection.
-
-```go
-withID := middleware.InjectMessageID[Event]()(handler)
-// handler can now use goflux.MessageID(ctx)
-```
-
 ### InjectHeader
 
 ```go
 func InjectHeader[T any]() Middleware[T]
 ```
 
-Injects the message's full `Header` into the context via `WithHeader`. Downstream code can read it with `HeaderFromContext`. Push-based transports do this automatically.
+Injects the message's full `Header` into the context via `WithHeader`. Downstream code can read it with `HeaderFromContext`. No transport does this automatically; the pipe operators do it for their own publishes.
 
 ```go
 withHeader := middleware.InjectHeader[Event]()(handler)
@@ -87,9 +110,11 @@ withHeader := middleware.InjectHeader[Event]()(handler)
 func ForwardMessageID[T any]() Middleware[T]
 ```
 
-Preserves the message ID from the incoming context through the handler chain. Use this with pipe's `WithMiddleware` to forward message IDs across pipe stages.
+Puts the received `msg.ID` into the context via `WithMessageID`, so messages published from the handler carry the same ID. Transports never forward the ID on their own. Use this with pipe's `WithMiddleware` (or `WithMapMiddleware` for `NewMap` and `NewFlatMap`) to forward message IDs across pipe stages. Forward them only into a different JetStream stream.
 
-Unlike `InjectMessageID` (which reads the ID from message headers set by transports), `ForwardMessageID` reads from context -- suitable for in-process handler chains where the ID is already in context.
+::: warning JetStream deduplication
+The message ID is the `Nats-Msg-Id`. A forwarded message that lands in the same JetStream stream as the received one is dropped as a duplicate within the stream's `Duplicates` window. `pipe.NewFlatMap` derives `<id>-<index>` per item, so its items are stored.
+:::
 
 ```go
 handler := pipe.New[Event](pub,
@@ -103,16 +128,22 @@ handler := pipe.New[Event](pub,
 
 Use `Chain` to stack multiple middleware into a single wrapper:
 
-```go
+::: code-group
+
+<div class="vp-block active" data-title="Diagram"><img src="../diagrams/middleware-chain.svg" alt="Chain(AutoAck, ForwardMessageID)(handler): m1 passes AutoAck, then ForwardMessageID, then the handler; nil returns through both and AutoAck acks"></div>
+
+```go [Code]
 handler := goflux.Chain[Event](
     middleware.AutoAck[Event](),
-    middleware.InjectMessageID[Event](),
+    middleware.ForwardMessageID[Event](),
 )(func(ctx context.Context, msg goflux.Message[Event]) error {
     return processEvent(ctx, msg.Payload)
 })
 ```
 
-Execution order: `AutoAck` runs first (outermost), then `InjectMessageID`, then the inner handler. Errors propagate back through each layer in reverse order.
+:::
+
+Execution order: `AutoAck` runs first (outermost), then `ForwardMessageID`, then the inner handler. Errors propagate back through each layer in reverse order.
 
 ## Writing Custom Middleware
 
@@ -125,7 +156,7 @@ func LogDuration[T any]() goflux.Middleware[T] {
             start := time.Now()
             err := next(ctx, msg)
             slog.InfoContext(ctx, "handler completed",
-                slog.String("nats", msg.Subject),
+                slog.String("subject", msg.Subject),
                 slog.Duration("duration", time.Since(start)),
                 slog.Any("error", err),
             )

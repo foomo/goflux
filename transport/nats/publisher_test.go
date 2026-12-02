@@ -2,7 +2,9 @@ package nats_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"testing"
 
 	"github.com/foomo/goencode/json/v1"
 	"github.com/foomo/goflux"
@@ -43,4 +45,59 @@ func ExampleNewPublisher() {
 	fmt.Println(string(<-ch))
 
 	// Output: {"id":"1","name":"foo"}
+}
+
+// TestPublisher_messageIDHeader asserts that the goflux message ID is sent as
+// the native Nats-Msg-Id header and nothing else.
+func TestPublisher_messageIDHeader(t *testing.T) {
+	t.Parallel()
+
+	srv, conn := newServer()
+	t.Cleanup(srv.Shutdown)
+	t.Cleanup(conn.Close)
+
+	sub, err := conn.SubscribeSync("events")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := conn.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	pub := fluxnats.NewPublisher(conn, json.NewCodec[Event]().Encode)
+	if err := pub.Publish(goflux.WithMessageID(t.Context(), "id-1"), "events", Event{ID: "1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	msg, err := sub.NextMsgWithContext(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := msg.Header.Get(nats.MsgIdHdr); got != "id-1" {
+		t.Fatalf("expected Nats-Msg-Id id-1, got %q", got)
+	}
+
+	if got := msg.Header.Get(goflux.MessageIDHeader); got != "" {
+		t.Fatalf("expected no %s header, got %q", goflux.MessageIDHeader, got)
+	}
+}
+
+// TestPublisher_transportError asserts that a failed send is wrapped with
+// ErrPublish and ErrTransport, so RetryPublisher predicates can match it.
+func TestPublisher_transportError(t *testing.T) {
+	t.Parallel()
+
+	srv, conn := newServer()
+	defer srv.Shutdown()
+
+	conn.Close()
+
+	pub := fluxnats.NewPublisher(conn, json.NewCodec[Event]().Encode)
+
+	err := pub.Publish(t.Context(), "events", Event{ID: "1"})
+	if !errors.Is(err, goflux.ErrPublish) || !errors.Is(err, goflux.ErrTransport) || !errors.Is(err, nats.ErrConnectionClosed) {
+		t.Fatalf("expected ErrPublish, ErrTransport and ErrConnectionClosed, got %v", err)
+	}
 }

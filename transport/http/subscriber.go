@@ -91,9 +91,10 @@ func (s *Subscriber[T]) Mux() *http.ServeMux {
 	return s.mux
 }
 
-// Subscribe registers handler for POST {basePath}/{nats} on the mux.
+// Subscribe registers handler for POST {basePath}/{subject} on the mux.
 // Multiple subjects can be registered before the server starts.
-// ctx is used as the base context for all handler invocations.
+// ctx only controls how long Subscribe blocks; handlers run on the request
+// context.
 //
 // Responses: 204 on success, 400 on decode failure, 405 on wrong method,
 // 413 if body exceeds max size, 500 if the handler returns an error.
@@ -148,24 +149,24 @@ func (s *Subscriber[T]) Handler(subject string, handler goflux.Handler[T]) http.
 			return
 		}
 
-		msg := goflux.Message[T]{Subject: subject, Payload: v, Header: extractGofluxHeaders(r.Header)}
+		msg := goflux.Message[T]{
+			Subject: subject,
+			Payload: v,
+			Header:  extractGofluxHeaders(r.Header),
+			ID:      r.Header.Get(goflux.MessageIDHeader),
+		}
 
 		// Extract OTel trace context from incoming HTTP headers to link
 		// consumer spans to the originating producer span.
 		msgCtx := s.tel.ExtractContext(r.Context(), propagation.HeaderCarrier(r.Header))
 
-		if id := r.Header.Get(goflux.MessageIDHeader); id != "" {
-			msgCtx = goflux.WithMessageID(msgCtx, id)
-		}
-
 		err = s.tel.RecordProcess(msgCtx, subject, system, func(hCtx context.Context) error {
 			trace.SpanFromContext(hCtx).SetAttributes(
 				semconv.MessagingMessageBodySize(len(body)),
-				semconv.MessagingOperationTypeProcess,
 			)
 
 			return handler(hCtx, msg)
-		})
+		}, goflux.WithProcessMessageID(msg.ID))
 		if err != nil {
 			http.Error(w, "internal server error", http.StatusInternalServerError)
 

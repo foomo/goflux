@@ -7,6 +7,7 @@ import (
 
 	"github.com/foomo/goencode"
 	"github.com/foomo/goflux"
+	gsemconv "github.com/foomo/goflux/semconv"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
@@ -31,6 +32,12 @@ func NewPublisher[T any](js jetstream.JetStream, encoder goencode.Encoder[T, []b
 
 // Publish encodes v and publishes it to subject, waiting for the stream to
 // persist the message before returning.
+//
+// A message ID from [goflux.WithMessageID] is sent as the Nats-Msg-Id header.
+// The stream drops a message whose ID it stored within its
+// jetstream.StreamConfig.Duplicates window (default 2 minutes); such a
+// publish returns nil, like a retry that succeeds, and the publish span gets
+// the goflux.message.duplicate attribute.
 func (p *Publisher[T]) Publish(ctx context.Context, subject string, v T) error {
 	return p.tel.RecordPublish(ctx, subject, system, func(ctx context.Context) error {
 		b, err := p.encoder(v)
@@ -40,7 +47,6 @@ func (p *Publisher[T]) Publish(ctx context.Context, subject string, v T) error {
 
 		trace.SpanFromContext(ctx).SetAttributes(
 			semconv.MessagingMessageBodySize(len(b)),
-			semconv.MessagingOperationTypeSend,
 		)
 
 		msg := nats.NewMsg(subject)
@@ -50,7 +56,7 @@ func (p *Publisher[T]) Publish(ctx context.Context, subject string, v T) error {
 		p.tel.InjectContext(ctx, jetstreamHeaderCarrier{Headers: msg.Header})
 
 		if id := goflux.MessageID(ctx); id != "" {
-			msg.Header.Set(goflux.MessageIDHeader, id)
+			msg.Header.Set(jetstream.MsgIDHeader, id)
 		}
 
 		if h := goflux.HeaderFromContext(ctx); h != nil {
@@ -61,9 +67,16 @@ func (p *Publisher[T]) Publish(ctx context.Context, subject string, v T) error {
 			}
 		}
 
-		_, err = p.js.PublishMsg(ctx, msg)
+		ack, err := p.js.PublishMsg(ctx, msg)
+		if err != nil {
+			return errors.Join(goflux.ErrPublish, goflux.ErrTransport, fmt.Errorf("jetstream: %w", err))
+		}
 
-		return err
+		if ack.Duplicate {
+			trace.SpanFromContext(ctx).SetAttributes(gsemconv.MessageDuplicate(true))
+		}
+
+		return nil
 	})
 }
 

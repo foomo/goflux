@@ -17,9 +17,6 @@ import (
 const (
 	ackOutcomeName = "goflux.processor.ack.outcome"
 	ackOutcomeDesc = "Number of message acknowledgment outcomes by action"
-
-	consumerLagName = "goflux.consumer.lag"
-	consumerLagDesc = "Number of messages waiting in the subscriber buffer"
 )
 
 // ------------------------------------------------------------------------------------------------
@@ -82,38 +79,3 @@ func (g AckOutcome) Add(ctx context.Context, incr int64, action string, destinat
 
 	g.inst.Add(ctx, incr, metric.WithAttributes(append(attrs, base...)...))
 }
-
-// ------------------------------------------------------------------------------------------------
-// ~ ConsumerLag
-// ------------------------------------------------------------------------------------------------
-
-// ConsumerLag observes the number of messages waiting in the subscriber buffer.
-type ConsumerLag struct {
-	inst metric.Int64ObservableGauge
-}
-
-// NewConsumerLag registers an observable gauge that reports the current lag for
-// the given subject via lagFn on each collection.
-func NewConsumerLag(m metric.Meter, subject string, lagFn func() int64) (ConsumerLag, error) {
-	if m == nil {
-		return ConsumerLag{}, nil
-	}
-
-	g, err := m.Int64ObservableGauge(consumerLagName,
-		metric.WithDescription(consumerLagDesc),
-		metric.WithInt64Callback(func(_ context.Context, obs metric.Int64Observer) error {
-			obs.Observe(lagFn(),
-				metric.WithAttributes(msgsemconv.MessagingDestinationName(subject)),
-			)
-
-			return nil
-		}),
-	)
-
-	return ConsumerLag{inst: g}, err
-}
-
-func (ConsumerLag) Name() string                        { return consumerLagName }
-func (ConsumerLag) Unit() string                        { return "" }
-func (ConsumerLag) Description() string                 { return consumerLagDesc }
-func (g ConsumerLag) Inst() metric.Int64ObservableGauge { return g.inst }
