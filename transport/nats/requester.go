@@ -52,7 +52,6 @@ func (r *Requester[Req, Resp]) Request(ctx context.Context, subject string, req 
 
 		sp.SetAttributes(
 			semconv.MessagingMessageBodySize(len(b)),
-			semconv.MessagingOperationTypeSend,
 		)
 
 		msg := nats.NewMsg(subject)

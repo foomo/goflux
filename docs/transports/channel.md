@@ -58,7 +58,7 @@ func (s *Subscriber[T]) SubscribeWithReady(ctx context.Context, subject string, 
 - **No codec required** -- messages are passed through typed channels as-is.
 - **Backpressure** -- the publisher blocks on each subscriber's channel send. If any subscriber is slow, the publisher goroutine is blocked until all subscribers accept.
 - **Headers** -- `goflux.Header` from the context is propagated in-memory on the `Message`.
-- **Acker** -- `msg.HasAcker()` returns false and the ack methods are no-ops. Channel transport is fire-and-forget with no acknowledgement semantics.
+- **Acker** -- `msg.HasAcker()` returns false and the ack methods are no-ops. The channel transport is fire-and-forget with no acknowledgement semantics.
 - **Telemetry** -- publish and process operations are recorded via `RecordPublish` and `RecordProcess`.
 
 ## Example

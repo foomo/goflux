@@ -158,7 +158,7 @@ uses `gofuncy.StartWithReady` (`ToChan`) and `gofuncy.GoWithCancel` (`KeepAlive`
   (the fallback breaks this: it fires `ready` even if `Subscribe` then fails). An error after `ready` means the
   subscription was lost later (e.g. a deleted ephemeral JetStream consumer) or cleanup on cancel failed (e.g. NATS
   unsubscribe on a closed connection). Sequence
-  publishes on it — never on `time.Sleep`. NATS `Responder` has the analogous `ServeWithReady`
+  publishes on it — never on `time.Sleep`. NATS and HTTP `Responder` have the analogous `ServeWithReady`
 - Transport constructors do not own connections — caller connects and closes
 - `Close` is a no-op on all transports; the caller owns connections and inner publishers
 - Non-nil error from handler signals failure; semantics are transport-specific

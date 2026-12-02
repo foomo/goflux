@@ -2,6 +2,7 @@ package nats_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -80,5 +81,23 @@ func TestPublisher_messageIDHeader(t *testing.T) {
 
 	if got := msg.Header.Get(goflux.MessageIDHeader); got != "" {
 		t.Fatalf("expected no %s header, got %q", goflux.MessageIDHeader, got)
+	}
+}
+
+// TestPublisher_transportError asserts that a failed send is wrapped with
+// ErrPublish and ErrTransport, so RetryPublisher predicates can match it.
+func TestPublisher_transportError(t *testing.T) {
+	t.Parallel()
+
+	srv, conn := newServer()
+	defer srv.Shutdown()
+
+	conn.Close()
+
+	pub := fluxnats.NewPublisher(conn, json.NewCodec[Event]().Encode)
+
+	err := pub.Publish(t.Context(), "events", Event{ID: "1"})
+	if !errors.Is(err, goflux.ErrPublish) || !errors.Is(err, goflux.ErrTransport) || !errors.Is(err, nats.ErrConnectionClosed) {
+		t.Fatalf("expected ErrPublish, ErrTransport and ErrConnectionClosed, got %v", err)
 	}
 }

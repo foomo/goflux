@@ -90,10 +90,10 @@ _ = sub.Subscribe(ctx, "orders.>", handler)
 
 ## Scope
 
-Queue groups are a transport-level concept, not a core goflux abstraction. The `WithQueueGroup` option is specific to the NATS transport package. Other transports achieve competing-consumer behavior through their own mechanisms (e.g., JetStream consumer groups are configured at the `jetstream.ConsumerConfig` level, not via goflux options).
+Queue groups are a transport-level concept, not a core goflux abstraction. The `WithQueueGroup` option is specific to the NATS transport package. Other transports achieve competing-consumer behavior through their own mechanisms (e.g., JetStream instances share one durable consumer; `gofluxjs.ConsumerConfig` builds its config).
 
 ## When to Use
 
 - **Horizontal scaling** -- distribute work across N instances of the same service.
-- **Load balancing** -- NATS distributes messages evenly across group members.
+- **Load balancing** -- NATS delivers each message to a randomly chosen group member, which spreads load roughly evenly.
 - **Preventing duplicate processing** -- each message is handled by exactly one consumer in the group.

@@ -64,7 +64,6 @@ func (r *Requester[Req, Resp]) Request(ctx context.Context, subject string, req 
 		sp := trace.SpanFromContext(ctx)
 		sp.SetAttributes(
 			semconv.MessagingMessageBodySize(len(b)),
-			semconv.MessagingOperationTypeSend,
 		)
 
 		target := r.baseURL + "/" + url.PathEscape(subject)

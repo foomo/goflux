@@ -198,6 +198,7 @@ func (t *Telemetry) RecordPublish(ctx context.Context, subject string, system se
 	attrs := append([]attribute.KeyValue{
 		msgsemconv.MessagingSystemKey.String(string(system)),
 		msgsemconv.MessagingOperationName(opName),
+		msgsemconv.MessagingOperationTypeSend,
 	}, t.destinationSpanAttrs(subject)...)
 	if id := MessageID(ctx); id != "" {
 		attrs = append(attrs, msgsemconv.MessagingMessageID(id))
@@ -269,6 +270,7 @@ func (t *Telemetry) RecordProcess(ctx context.Context, subject string, system se
 	attrs := append([]attribute.KeyValue{
 		msgsemconv.MessagingSystemKey.String(string(system)),
 		msgsemconv.MessagingOperationName(opName),
+		msgsemconv.MessagingOperationTypeProcess,
 	}, t.destinationSpanAttrs(subject)...)
 	if cfg.messageID != "" {
 		attrs = append(attrs, msgsemconv.MessagingMessageID(cfg.messageID))
@@ -314,6 +316,7 @@ func (t *Telemetry) RecordFetch(ctx context.Context, subject string, system semc
 	attrs := append([]attribute.KeyValue{
 		msgsemconv.MessagingSystemKey.String(string(system)),
 		msgsemconv.MessagingOperationName(opName),
+		msgsemconv.MessagingOperationTypeReceive,
 		attribute.Int("messaging.batch.message_count", count),
 	}, t.destinationSpanAttrs(subject)...)
 
@@ -352,6 +355,7 @@ func (t *Telemetry) RecordRequest(ctx context.Context, subject string, system se
 	attrs := append([]attribute.KeyValue{
 		msgsemconv.MessagingSystemKey.String(string(system)),
 		msgsemconv.MessagingOperationName(opName),
+		msgsemconv.MessagingOperationTypeSend,
 	}, t.destinationSpanAttrs(subject)...)
 	if id := MessageID(ctx); id != "" {
 		attrs = append(attrs, msgsemconv.MessagingMessageID(id))

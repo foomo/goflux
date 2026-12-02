@@ -39,7 +39,7 @@ if err != nil {
 func (t *Telemetry) RecordPublish(ctx context.Context, subject string, system messagingconv.SystemAttr, fn func(context.Context) error) error
 ```
 
-Opens a **producer** span named `send <subject>` (or `send <template>` when a destination template is derived, `SpanKindProducer`), executes `fn`, then records duration and sent-message counter. The `system` attribute identifies the transport (e.g. `"nats"`, `"http"`).
+Opens a **producer** span (`SpanKindProducer`) named `send <subject>` (or `send <template>` when a destination template is derived), executes `fn`, then records duration and sent-message counter. The `system` attribute identifies the transport (e.g. `"nats"`, `"http"`).
 
 ### RecordProcess
 
@@ -47,7 +47,7 @@ Opens a **producer** span named `send <subject>` (or `send <template>` when a de
 func (t *Telemetry) RecordProcess(ctx context.Context, subject string, system messagingconv.SystemAttr, fn func(context.Context) error, opts ...ProcessOption) error
 ```
 
-Opens a **consumer** span named `process <subject>` (or `process <template>` when a destination template is derived, `SpanKindConsumer`), executes `fn`, then records duration and consumed-message counter. Pass `WithRemoteSpanContext` to attach the producer span as a link for async transports.
+Opens a **consumer** span (`SpanKindConsumer`) named `process <subject>` (or `process <template>` when a destination template is derived), executes `fn`, then records duration and consumed-message counter. Pass `WithRemoteSpanContext` to attach the producer span as a link for async transports, and `WithProcessMessageID` to record the received message ID.
 
 ### RecordFetch
 
@@ -55,7 +55,7 @@ Opens a **consumer** span named `process <subject>` (or `process <template>` whe
 func (t *Telemetry) RecordFetch(ctx context.Context, subject string, system messagingconv.SystemAttr, count int, fn func(context.Context) error) error
 ```
 
-Opens a **consumer** span named `receive <subject>` (or `receive <template>` when a destination template is derived, `SpanKindConsumer`) for pull-based fetch operations. Records the batch message count alongside the standard duration and counter metrics.
+Opens a **consumer** span (`SpanKindConsumer`) named `receive <subject>` (or `receive <template>` when a destination template is derived) for pull-based fetch operations. No built-in transport calls it; it is meant for custom transports that fetch in batches. Records the batch message count alongside the standard duration and counter metrics.
 
 ### RecordRequest
 
@@ -63,7 +63,7 @@ Opens a **consumer** span named `receive <subject>` (or `receive <template>` whe
 func (t *Telemetry) RecordRequest(ctx context.Context, subject string, system messagingconv.SystemAttr, fn func(context.Context) error) error
 ```
 
-Opens a **client** span named `send <subject>` (or `send <template>` when a destination template is derived, `SpanKindClient`) for request-reply calls. Records duration and sent-message counter.
+Opens a **client** span (`SpanKindClient`) named `send <subject>` (or `send <template>` when a destination template is derived) for request-reply calls. Records duration and sent-message counter.
 
 ## Metrics
 
@@ -313,10 +313,10 @@ Spans follow OpenTelemetry messaging semantic conventions and are named `{operat
 | `messaging.destination.name` | all spans | Subject, always the concrete value |
 | `messaging.destination.template` | when a destination template is derived | Low-cardinality template; set alongside, not instead of, `messaging.destination.name` |
 | `messaging.operation.name` | all spans | `send` / `process` / `receive` |
-| `messaging.operation.type` | transport publish & process spans | `send` / `process` |
-| `messaging.message.body.size` | transport spans | Encoded payload size (bytes) |
-| `messaging.message.id` | when `WithMessageID` is set | Message ID (`Nats-Msg-Id` on NATS) |
-| `messaging.batch.message_count` | fetch spans | Pull batch size |
+| `messaging.operation.type` | all spans | `send` / `process` / `receive` |
+| `messaging.message.body.size` | network transport spans (not channel) | Encoded payload size (bytes) |
+| `messaging.message.id` | publish & request spans when `WithMessageID` is set; process spans when the received message has an ID | Message ID (`Nats-Msg-Id` on NATS) |
+| `messaging.batch.message_count` | `RecordFetch` spans | Pull batch size |
 | `messaging.consumer.group.name` | NATS / JetStream consumer spans | Queue group (NATS) or durable/consumer name (JetStream) |
 | `goflux.reply.body.size` | request-reply legs | Reply payload size (bytes); a dedicated key so it does not overwrite the request's `messaging.message.body.size` |
 | `goflux.reply.subject` | NATS requester | Subject the reply was received on |
@@ -342,7 +342,7 @@ Called on the **publish side** to inject the current span context into transport
 func (t *Telemetry) ExtractContext(ctx context.Context, carrier propagation.TextMapCarrier) context.Context
 ```
 
-Extracts the remote span context from the carrier and returns a context with the remote span as **parent**. Used by synchronous transports like HTTP where parent-child relationship is appropriate.
+Extracts the remote span context from the carrier and returns a context with the remote span as **parent**. Used by synchronous transports like HTTP where a parent-child relationship is appropriate.
 
 ### ExtractSpanContext (asynchronous transports)
 
@@ -462,7 +462,7 @@ Publishes JetStream dropped as duplicates:
 
 :::
 
-Messages a pipe sent to the dead-letter publisher:
+Messages a pipe passed to its dead-letter observer:
 
 ::: code-group
 

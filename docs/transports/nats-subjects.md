@@ -13,7 +13,7 @@ Subject  →  Domain  →  Entity  →  Event
 (prefix)    (domain)   (entity)   (event)
 ```
 
-Each level produces a valid NATS subject string via `String()`. The chain is immutable -- each call returns a new value.
+Each level renders its NATS subject string via `String()`. The chain is immutable -- each call returns a new value.
 
 ## Subject (Prefix)
 
@@ -59,7 +59,7 @@ d.String() // "order"
 `All()` returns a NATS `>` wildcard matching everything under the domain:
 
 ```go
-d.All() // "prod.order.>"
+nats.New("prod").Domain("order").All() // "prod.order.>"
 ```
 
 ## Entity
@@ -97,8 +97,8 @@ Every segment is validated at construction time. Invalid segments cause a panic:
 |------|---------|
 | Must not be empty | `""` panics |
 | Must not contain `.` | `"foo.bar"` panics |
-| Must not contain `*` or `>` | `"events.*"` panics |
-| Must not contain whitespace | `"my event"` panics |
+| Must not contain `*` or `>` | `"events*"` panics |
+| Must not contain spaces, tabs or line breaks | `"my event"` panics |
 
 Panics are intentional -- subjects are typically built at init time, so invalid segments surface immediately during startup rather than silently producing broken routing at runtime.
 

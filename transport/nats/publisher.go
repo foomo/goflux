@@ -39,7 +39,6 @@ func (p *Publisher[T]) Publish(ctx context.Context, subject string, v T) error {
 
 		trace.SpanFromContext(ctx).SetAttributes(
 			semconv.MessagingMessageBodySize(len(b)),
-			semconv.MessagingOperationTypeSend,
 		)
 
 		msg := nats.NewMsg(subject)
@@ -60,7 +59,11 @@ func (p *Publisher[T]) Publish(ctx context.Context, subject string, v T) error {
 			}
 		}
 
-		return p.conn.PublishMsg(msg)
+		if err := p.conn.PublishMsg(msg); err != nil {
+			return errors.Join(goflux.ErrPublish, goflux.ErrTransport, fmt.Errorf("nats: %w", err))
+		}
+
+		return nil
 	})
 }
 

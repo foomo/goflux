@@ -19,7 +19,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 
 	json "github.com/foomo/goencode/json/v1"
 	"github.com/foomo/goflux"

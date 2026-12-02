@@ -14,6 +14,8 @@ import (
 	"github.com/foomo/gofuncy"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 type Event struct {
@@ -567,4 +569,33 @@ func ExampleNewFlatMap() {
 	// Output:
 	// o1 widget
 	// o1 gadget
+}
+
+// TestNew_deadLetterEventOnlyWithObserver asserts that the pipe.dead_letter
+// span event is added only when a dead-letter observer is set.
+func TestNew_deadLetterEventOnlyWithObserver(t *testing.T) {
+	badPub := &failPublisher[Event]{err: errors.New("publish failed")}
+	observer := func(context.Context, goflux.Message[Event], error) {}
+
+	for name, opts := range map[string][]pipe.Option[Event]{
+		"without observer": nil,
+		"with observer":    {pipe.WithDeadLetter(observer)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			exporter := tracetest.NewInMemoryExporter()
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+
+			ctx, span := tp.Tracer("test").Start(context.Background(), "process")
+			_ = pipe.New[Event](badPub, opts...)(ctx, goflux.NewMessage("events", Event{ID: "1"}))
+
+			span.End()
+
+			var got bool
+			for _, e := range exporter.GetSpans()[0].Events {
+				got = got || e.Name == "pipe.dead_letter"
+			}
+
+			assert.Equal(t, opts != nil, got)
+		})
+	}
 }
